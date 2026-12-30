@@ -8,6 +8,11 @@
    QR code quiet zone is explicitly locked to pure white (#FFFFFF).
    ===================================================================== */
 :root {
+  /* Typography */
+  --font-display: 'Barlow Condensed', system-ui, sans-serif;
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
   /* Neutrals & Surfaces (12) — Warm Obsidian Dark */
   --bg-canvas: #121110;
   --bg-surface: #1b1a18;
