@@ -19,6 +19,7 @@ const envSchema = z.object({
   MIDTRANS_IS_PRODUCTION: z.enum(['true', 'false']).default('false'),
   MIDTRANS_SERVER_KEY: z.string().trim().optional(),
   MIDTRANS_CLIENT_KEY: z.string().trim().optional(),
+  MIDTRANS_SIGNATURE_SECRET_KEY: z.string().trim().optional(),
   PAYMENT_SIMULATION: z.enum(['true', 'false']).default('false'),
   ALLOW_DEMO_SEED: z.enum(['true', 'false']).default('false'),
   PORT: z.coerce.number().int().positive().max(65535).default(4000),

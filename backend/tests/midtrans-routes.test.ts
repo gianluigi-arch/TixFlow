@@ -517,4 +517,37 @@ describe('Midtrans Snap token, fallback sync, and webhook routes', () => {
     expect(res.body.data.outcome).toBe('released');
     expect(db.ticket.create).not.toHaveBeenCalled();
   });
+
+  it('POST /api/webhooks/midtrans uses MIDTRANS_SIGNATURE_SECRET_KEY when configured (Multi-Key dashboard)', async () => {
+    const dedicatedSigSecret = 'Mid-server-dedicated-signature-secret-01';
+    env.MIDTRANS_SIGNATURE_SECRET_KEY = dedicatedSigSecret;
+
+    const sigWithServerKey = crypto
+      .createHash('sha512')
+      .update(`TXF-MULTIKEY1200256000.00${serverKey}`)
+      .digest('hex');
+    const rejected = await request(app).post('/api/webhooks/midtrans').send({
+      order_id: 'TXF-MULTIKEY1',
+      status_code: '200',
+      gross_amount: '256000.00',
+      transaction_status: 'settlement',
+      signature_key: sigWithServerKey,
+    });
+    expect(rejected.status).toBe(401);
+
+    const sigWithDedicatedSecret = crypto
+      .createHash('sha512')
+      .update(`TXF-MULTIKEY1200256000.00${dedicatedSigSecret}`)
+      .digest('hex');
+    db.order.findUnique.mockResolvedValueOnce(null);
+    const accepted = await request(app).post('/api/webhooks/midtrans').send({
+      order_id: 'TXF-MULTIKEY1',
+      status_code: '200',
+      gross_amount: '256000.00',
+      transaction_status: 'settlement',
+      signature_key: sigWithDedicatedSecret,
+    });
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.data.outcome).toBe('not_found');
+  });
 });

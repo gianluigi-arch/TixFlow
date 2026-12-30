@@ -25,6 +25,7 @@ export async function handleMidtransWebhook(
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const webhookSecret = env.MIDTRANS_SIGNATURE_SECRET_KEY || env.MIDTRANS_SERVER_KEY;
     const isValidSig = verifyMidtransSignature(
       {
         orderId: body.order_id,
@@ -32,7 +33,7 @@ export async function handleMidtransWebhook(
         grossAmountRaw: body.gross_amount,
         signatureKey: body.signature_key,
       },
-      env.MIDTRANS_SERVER_KEY,
+      webhookSecret,
     );
 
     if (!isValidSig) {
