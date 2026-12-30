@@ -1,4 +1,10 @@
-> **Midtrans Snap Sandbox & Cloud Deploy Ready:** Checkout mendukung **Midtrans Snap Sandbox** (`POST /api/orders/:id/snap-token`, fallback `POST /api/orders/:id/sync`, dan webhook server-to-server `POST /api/webhooks/midtrans` dengan verifikasi SHA-512 `timingSafeEqual` + validasi `gross_amount` `.00` + transaksi atomik idempoten tunggal). Tier gratis (`Rp 0`) diterbitkan atomik dengan batas maksimal **2 tiket gratis/akun/event** & rate limit, sedangkan tier berbayar wajib minimal `Rp 1.000`. Frontend siap deploy di **Vercel** (proxy same-origin `/api/:path*` → **Render** + **Neon PostgreSQL 16**). Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-30-midtrans-snap-deploy-design.md).
+> **Live Production (100% Free Stack — No Credit Card):**
+> - **Web App (Frontend):** https://tixflow-ochre.vercel.app
+> - **Backend API Health:** https://tixflow-backend-two.vercel.app/api/health
+> - **Swagger API Docs:** https://tixflow-backend-two.vercel.app/api/docs
+> - **Stack:** **Vercel** (Next.js 15 Frontend + Serverless Express Backend `sin1`) + **Neon PostgreSQL 16** (`ap-southeast-1`) + **Midtrans Snap Sandbox** (`simulator.sandbox.midtrans.com`).
+
+> **Midtrans Snap Sandbox & Cloud Deploy Live:** Checkout terintegrasi dengan **Midtrans Snap Sandbox** (`POST /api/orders/:id/snap-token`, fallback `POST /api/orders/:id/sync`, dan webhook server-to-server `POST /api/webhooks/midtrans` dengan verifikasi SHA-512 `timingSafeEqual` mendukung `MIDTRANS_SIGNATURE_SECRET_KEY` Multi-Key + konfirmasi authoritative Status API + validasi `gross_amount` `.00` + transaksi atomik idempoten tunggal). Tier gratis (`Rp 0`) diterbitkan atomik dengan batas maksimal **2 tiket gratis/akun/event** & rate limit, sedangkan tier berbayar wajib minimal `Rp 1.000`. Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-30-midtrans-snap-deploy-design.md).
 
 > **Tahap 4:** Akses panitia dibatasi per pemilik event (`Event.createdBy`) pada `/api/events/managed`, penambahan tier, dan check-in QR. Konfigurasi produksi diwajibkan lolos validasi ketat (`envSchema.ts`, proteksi `Origin`, `COOKIE_SECURE=true`, dan pemisahan `docker-compose.yml` vs `docker-compose.dev.yml`). Lihat [detail kontrol akses dan guardrail produksi](docs/SECURITY-STAGE4.md).
 
@@ -6,7 +12,7 @@
 
 > **Tahap 2:** Validasi kursi dan pencabutan sesi memerlukan migrasi database baru. Token lama perlu login ulang; logout mencabut sesi aktif lintas perangkat. Lihat [panduan deployment dan pengujian](docs/SECURITY-STAGE2.md).
 
-> **Batas pembayaran dan seed:** Integrasi settlement provider belum tersedia. `POST /api/orders/:id/pay` ditolak secara default dan selalu ditolak pada `NODE_ENV=production`. Demo lokal dapat diaktifkan dengan `PAYMENT_SIMULATION=true` pada backend nonproduksi. Jangan mengirim uang ke QR/VA demo. Endpoint `/api/tickets/book` telah dipensiunkan (HTTP 410); gunakan lifecycle order. Startup container hanya menjalankan migrasi dan server, tanpa seed. Seed manual membutuhkan `ALLOW_DEMO_SEED=true`, lingkungan nonproduksi, dan database demo tanpa order. Akun demo yang sudah ada tidak otomatis dihapus atau dirotasi oleh perubahan ini.
+> **Batas pembayaran simulasi dan seed:** `POST /api/orders/:id/pay` ditolak secara default dan selalu ditolak pada `NODE_ENV=production` (produksi menggunakan alur **Midtrans Snap**). Simulasi lokal tanpa Midtrans hanya dapat diaktifkan dengan `PAYMENT_SIMULATION=true` pada backend nonproduksi. Endpoint `/api/tickets/book` telah dipensiunkan (HTTP 410); gunakan lifecycle order. Startup container hanya menjalankan migrasi dan server, tanpa seed. Seed manual membutuhkan `ALLOW_DEMO_SEED=true`, lingkungan nonproduksi, dan database demo tanpa order.
 
 # TixFlow — World Tour & Local Concert Ticketing & QR Access System
 
@@ -220,21 +226,23 @@ Dokumentasi interaktif Swagger UI tersedia di **`http://localhost:4000/api/docs`
   ```
 > **Catatan Setup Lokal (Windows + WSL2):** Pada lingkungan pengembangan ini, Docker berjalan di dalam **WSL2 (`Ubuntu-24.04`)** (`db` pada `:5432` & `backend` pada `:4000`), sementara frontend terbaru dijalankan lewat host `npm run dev` pada `:3000`. Jangan jalankan container `tixflow-frontend` bersamaan dengan `next dev` agar port `3000` tidak bentrok.
 
-### Deploy Cloud Gratis (Vercel + Render + Neon + Midtrans Sandbox)
-1. **Database — Neon (PostgreSQL 16, Region Singapore):**
-   - Ambil **Direct Connection URL** (tanpa `-pooler`) agar `prisma migrate deploy`, `SELECT ... FOR UPDATE`, dan `pg_advisory_xact_lock` berjalan optimal.
+### Deploy Cloud Gratis Tanpa Kartu (Vercel + Neon + Midtrans Sandbox)
+Konfigurasi aktif produksi memakai 100% layanan gratis tanpa kartu kredit:
+1. **Database — Neon (PostgreSQL 16, Region Singapore `ap-southeast-1`):**
+   - Ambil **Direct Connection URL** (tanpa `-pooler`, dengan `sslmode=require`) agar `prisma migrate deploy`, `SELECT ... FOR UPDATE`, dan `pg_advisory_xact_lock` berjalan optimal.
    - Jalankan migrasi & seed 1 kali dari lokal saat database masih kosong:
      ```bash
      DATABASE_URL="<neon-direct-url>" npx prisma migrate deploy
      NODE_ENV=development ALLOW_DEMO_SEED=true DATABASE_URL="<neon-direct-url>" npm run prisma:seed
      ```
-2. **Backend — Render (Free Web Service, Region Singapore, Root Directory: `backend`):**
-   - Build Command: `npm ci && npx prisma generate && npm run build`
-   - Start Command: `npx prisma migrate deploy && npm start`
-   - Env vars utama: `NODE_ENV=production`, `DATABASE_URL` (Neon Direct), `JWT_SECRET` (acak >= 32 karakter), `CORS_ORIGIN=https://<domain-vercel>`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1` (aman untuk 1 hop load balancer Render agar direct request tidak bisa spoof `X-Forwarded-For`), `PAYMENT_PROVIDER=midtrans`, `MIDTRANS_IS_PRODUCTION=false`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `PAYMENT_SIMULATION=false`, `ALLOW_DEMO_SEED=false`.
-   - Pasang **Payment Notification URL** di Midtrans Sandbox Dashboard ke `https://<domain-render>/api/webhooks/midtrans`.
-3. **Frontend — Vercel (Hobby, Root Directory: `frontend`):**
-   - Env vars: `NEXT_PUBLIC_API_URL=same-origin` dan `BACKEND_API_URL=https://<domain-render>` (Next.js `rewrites` mem-proxy `/api/:path*` same-origin agar cookie `SameSite=Lax; Secure` & `productionOrigin` berjalan mulus).
+2. **Backend — Vercel Serverless Express (Hobby, Root Directory: `backend`, Region `sin1`):**
+   - Dikonfigurasi lewat `backend/api/index.ts` dan `backend/vercel.json` (`installCommand: "npm ci --include=dev"`, `buildCommand: "npx prisma generate && npm run build"`, `regions: ["sin1"]`, Prisma `binaryTargets = ["native", "rhel-openssl-3.0.x"]`).
+   - Env vars utama: `NODE_ENV=production`, `DATABASE_URL` (Neon Direct), `JWT_SECRET` (acak ≥ 32 karakter), `JWT_EXPIRES_IN=7d`, `CORS_ORIGIN=https://<domain-frontend-vercel>`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1`, `PAYMENT_PROVIDER=midtrans`, `MIDTRANS_IS_PRODUCTION=false`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` (wajib untuk akun Midtrans Multi-Key), `PAYMENT_SIMULATION=false`, `ALLOW_DEMO_SEED=false`.
+   - Pasang **Payment Notification URL** di Midtrans Sandbox Dashboard (**Settings → Payment → Notification URL**) ke `https://<domain-backend-vercel>/api/webhooks/midtrans`.
+   - *(Alternatif: `backend/` juga tetap kompatibel untuk Render Web Service maupun Docker Compose produksi.)*
+3. **Frontend — Vercel Next.js 15 (Hobby, Root Directory: `frontend`):**
+   - Env vars: `NEXT_PUBLIC_API_URL=same-origin` dan `BACKEND_API_URL=https://<domain-backend-vercel>` (Next.js `rewrites` mem-proxy `/api/:path*` same-origin agar cookie `HttpOnly; Secure; SameSite=Lax` & `productionOrigin` berjalan mulus).
+   - Font (`Barlow Condensed`, `DM Sans`, `JetBrains Mono`) dimuat lewat Google Fonts stylesheet di `layout.tsx` agar build Vercel kebal dari isu regex `@next/font/google` pada Next.js 15.3.
 
 ### URL Layanan Lokal
 - **Frontend (Next.js):** http://localhost:3000
