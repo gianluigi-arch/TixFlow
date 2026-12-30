@@ -1,14 +1,22 @@
 import type {
   ApiErrorPayload,
+  BookedSeatItem,
   EventItem,
   FieldValidationError,
+  HeldSeatItem,
+  OrderItem,
+  PaymentMethod,
+  SnapTokenResponse,
   TicketItem,
   TicketTier,
   User,
 } from '@/types/api';
 
+const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  rawApiUrl === 'same-origin'
+    ? ''
+    : (rawApiUrl || 'http://localhost:4000').replace(/\/+$/, '');
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -108,6 +116,10 @@ export const authApi = {
 };
 
 export const eventsApi = {
+  async managed(): Promise<EventItem[]> {
+    const res = await apiFetch<SuccessEnvelope<{ events: EventItem[] }>>('/api/events/managed');
+    return res.data.events;
+  },
   async list(): Promise<EventItem[]> {
     const res = await apiFetch<SuccessEnvelope<{ events: EventItem[] }>>('/api/events');
     return res.data.events;
@@ -116,6 +128,23 @@ export const eventsApi = {
   async getById(id: string): Promise<EventItem> {
     const res = await apiFetch<SuccessEnvelope<{ event: EventItem }>>(`/api/events/${id}`);
     return res.data.event;
+  },
+
+  async getSeats(id: string): Promise<{
+    bookedSeats: BookedSeatItem[];
+    heldSeats: HeldSeatItem[];
+  }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{
+        eventId: string;
+        bookedSeats: BookedSeatItem[];
+        heldSeats?: HeldSeatItem[];
+      }>
+    >(`/api/events/${id}/seats`);
+    return {
+      bookedSeats: res.data.bookedSeats,
+      heldSeats: res.data.heldSeats ?? [],
+    };
   },
 
   async create(body: {
@@ -146,18 +175,82 @@ export const eventsApi = {
   },
 };
 
-export const ticketsApi = {
-  async book(tierId: string): Promise<TicketItem> {
-    const res = await apiFetch<SuccessEnvelope<{ ticket: TicketItem }>>(
-      '/api/tickets/book',
+export const ordersApi = {
+  async create(tierId: string, seatNumber: string | undefined, quantity: number, idempotencyKey: string): Promise<OrderItem> {
+    const payload: { tierId: string; seatNumber?: string; quantity?: number } = { tierId };
+    if (seatNumber) payload.seatNumber = seatNumber;
+    if (quantity && quantity > 1) payload.quantity = quantity;
+    const res = await apiFetch<SuccessEnvelope<{ order: OrderItem }>>(
+      '/api/orders',
       {
         method: 'POST',
-        body: JSON.stringify({ tierId }),
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(payload),
       },
     );
-    return res.data.ticket;
+    return res.data.order;
   },
 
+  async myOrders(): Promise<OrderItem[]> {
+    const res = await apiFetch<SuccessEnvelope<{ orders: OrderItem[] }>>(
+      '/api/orders/my',
+    );
+    return res.data.orders;
+  },
+
+  async getById(orderId: string): Promise<OrderItem> {
+    const res = await apiFetch<SuccessEnvelope<{ order: OrderItem }>>(
+      `/api/orders/${orderId}`,
+    );
+    return res.data.order;
+  },
+
+  async createSnapToken(orderId: string): Promise<SnapTokenResponse> {
+    const res = await apiFetch<SuccessEnvelope<SnapTokenResponse>>(
+      `/api/orders/${orderId}/snap-token`,
+      {
+        method: 'POST',
+      },
+    );
+    return res.data;
+  },
+
+  async sync(
+    orderId: string,
+  ): Promise<{ order: OrderItem; tickets: TicketItem[]; outcome: string }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{ order: OrderItem; tickets: TicketItem[]; outcome: string }>
+    >(`/api/orders/${orderId}/sync`, {
+      method: 'POST',
+    });
+    return res.data;
+  },
+
+  async pay(
+    orderId: string,
+    paymentMethod: PaymentMethod,
+  ): Promise<{ order: OrderItem; ticket: TicketItem; tickets: TicketItem[] }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{ order: OrderItem; ticket: TicketItem; tickets: TicketItem[] }>
+    >(`/api/orders/${orderId}/pay`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentMethod }),
+    });
+    return res.data;
+  },
+
+  async cancel(orderId: string): Promise<OrderItem> {
+    const res = await apiFetch<SuccessEnvelope<{ order: OrderItem }>>(
+      `/api/orders/${orderId}/cancel`,
+      {
+        method: 'POST',
+      },
+    );
+    return res.data.order;
+  },
+};
+
+export const ticketsApi = {
   async myTickets(): Promise<TicketItem[]> {
     const res = await apiFetch<SuccessEnvelope<{ tickets: TicketItem[] }>>(
       '/api/tickets/my',

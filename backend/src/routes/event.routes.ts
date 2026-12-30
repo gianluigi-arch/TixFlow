@@ -4,7 +4,9 @@ import {
   createEvent,
   createTier,
   getEventById,
+  getEventSeats,
   listEvents,
+  listManagedEvents,
 } from '../controllers/event.controller';
 import { authenticate, authorizeRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validate';
@@ -17,6 +19,8 @@ import {
 const router = Router();
 
 router.get('/', listEvents);
+router.get('/managed', authenticate, authorizeRole(Role.PANITIA), listManagedEvents);
+router.get('/:id/seats', validateRequest(eventIdParamSchema), getEventSeats);
 router.get('/:id', validateRequest(eventIdParamSchema), getEventById);
 router.post(
   '/',

@@ -44,7 +44,8 @@ export const createTierSchema = z.object({
     price: z
       .number()
       .int('Price must be an integer')
-      .min(0, 'Price cannot be negative'),
+      .min(0, 'Price cannot be negative')
+      .refine((v) => v === 0 || v >= 1000, 'Price must be 0 (free) or at least Rp 1.000'),
     totalQuota: z
       .number()
       .int('Total quota must be an integer')

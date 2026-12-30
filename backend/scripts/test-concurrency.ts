@@ -3,6 +3,7 @@ import { AddressInfo } from 'node:net';
 import { Role, TicketStatus } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import app from '../src/app';
+import { env } from '../src/config/env';
 import { prisma } from '../src/config/prisma';
 import { AUTH_COOKIE_NAME, signAuthToken } from '../src/utils/jwt';
 
@@ -13,6 +14,9 @@ interface HttpResult {
 }
 
 async function main(): Promise<void> {
+  if (env.NODE_ENV !== 'test' || env.PAYMENT_SIMULATION !== 'true') {
+    throw new Error('Run only against an isolated test database with NODE_ENV=test PAYMENT_SIMULATION=true');
+  }
   const runId = Date.now();
   const passwordHash = await bcrypt.hash('TestPass123!', 10);
 
@@ -79,7 +83,7 @@ async function main(): Promise<void> {
     console.log(`Server URL: ${baseUrl}`);
     console.log(`Event ID:   ${event.id}`);
     console.log(`Tier ID:    ${tier.id} (initial remaining_quota = ${tier.remainingQuota})`);
-    console.log('Firing 10 parallel POST /api/tickets/book requests...\n');
+    console.log('Firing 10 parallel POST /api/orders requests...\n');
 
     const bookingResults: HttpResult[] = await Promise.all(
       participants.map(async (user, index) => {
@@ -89,10 +93,11 @@ async function main(): Promise<void> {
           role: user.role,
         });
 
-        const response = await fetch(`${baseUrl}/api/tickets/book`, {
+        const response = await fetch(`${baseUrl}/api/orders`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'Idempotency-Key': `concurrency-${runId}-${index}`,
             Cookie: `${AUTH_COOKIE_NAME}=${token}`,
           },
           body: JSON.stringify({ tierId: tier.id }),
@@ -118,6 +123,21 @@ async function main(): Promise<void> {
     const count201 = bookingResults.filter((r) => r.status === 201).length;
     const count409 = bookingResults.filter((r) => r.status === 409).length;
     const otherCount = bookingResults.length - count201 - count409;
+
+    // Settle the one successful hold through the same API as checkout.
+    const winner = bookingResults.find((result) => result.status === 201);
+    if (!winner) throw new Error('No successful order reservation');
+    const winnerOrder = (winner.body.data as { order: { id: string } }).order;
+    const winnerUser = participants[winner.index - 1];
+    const winnerToken = signAuthToken({ userId: winnerUser.id, email: winnerUser.email, role: winnerUser.role });
+    const payments = await Promise.all([1, 2].map(() => fetch(`${baseUrl}/api/orders/${winnerOrder.id}/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: `${AUTH_COOKIE_NAME}=${winnerToken}` },
+      body: JSON.stringify({ paymentMethod: 'QRIS' }),
+    })));
+    if (payments.filter((r) => r.status === 200).length !== 1 || payments.filter((r) => r.status === 409).length !== 1) {
+      throw new Error('Expected exactly one successful settlement and one conflict');
+    }
 
     const updatedTier = await prisma.ticketTier.findUnique({
       where: { id: tier.id },
@@ -195,7 +215,8 @@ async function main(): Promise<void> {
     console.log('\nPASS: Concurrency control (0 overselling, 0 double check-in) verified.');
   } finally {
     if (tierId) {
-      await prisma.ticket.deleteMany({ where: { tierId } }).catch(() => undefined);
+      await prisma.ticket.deleteMany({ where: { tierId } });
+      await prisma.order.deleteMany({ where: { tierId } });
       await prisma.ticketTier.deleteMany({ where: { id: tierId } }).catch(() => undefined);
     }
     if (eventId) {

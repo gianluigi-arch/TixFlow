@@ -16,6 +16,7 @@ export const swaggerSpec = {
     { name: 'Health', description: 'Service health check' },
     { name: 'Auth', description: 'Cookie-based JWT authentication and session management' },
     { name: 'Events', description: 'Campus events and ticket tier management' },
+    { name: 'Orders', description: 'Checkout seat-hold orders and built-in simulated payment gateway' },
     { name: 'Tickets', description: 'Transactional ticket booking and atomic QR check-in' },
   ],
   components: {
@@ -212,6 +213,7 @@ export const swaggerSpec = {
           ticketCode: { type: 'string', format: 'uuid' },
           userId: { type: 'string', format: 'uuid' },
           tierId: { type: 'string', format: 'uuid' },
+          seatNumber: { type: 'string', nullable: true, example: 'A2-03' },
           status: { $ref: '#/components/schemas/TicketStatus' },
           checkedInAt: { type: 'string', format: 'date-time', nullable: true },
           createdAt: { type: 'string', format: 'date-time' },
@@ -227,6 +229,11 @@ export const swaggerSpec = {
             type: 'string',
             format: 'uuid',
             example: '44444444-4444-4444-8444-444444444444',
+          },
+          seatNumber: {
+            type: 'string',
+            example: 'A2-03',
+            description: 'Optional stadium seat code (World Tour concerts)',
           },
         },
       },
@@ -538,6 +545,97 @@ export const swaggerSpec = {
         },
       },
     },
+    '/api/events/managed': {
+      get: {
+        tags: ['Events'],
+        summary: 'List events owned by the authenticated promoter (PANITIA only)',
+        description: 'Server-filtered to events where createdBy matches the authenticated PANITIA user. Public catalog remains available on GET /api/events.',
+        security: [{ cookieAuth: [] }],
+        responses: {
+          '200': {
+            description: 'List of events owned by the authenticated PANITIA user',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/EventsListResponse' },
+              },
+            },
+          },
+          '401': {
+            description: 'Authentication required',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
+          '403': {
+            description: 'Forbidden: requires PANITIA role',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/events/{id}/seats': {
+      get: {
+        tags: ['Events'],
+        summary: 'List booked seats for an event (Public)',
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Event UUID',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Booked seat numbers grouped by tier',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        eventId: { type: 'string', format: 'uuid' },
+                        bookedSeats: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              tierId: { type: 'string', format: 'uuid' },
+                              seatNumber: { type: 'string', example: 'A2-03' },
+                            },
+                            required: ['tierId', 'seatNumber'],
+                          },
+                        },
+                      },
+                      required: ['eventId', 'bookedSeats'],
+                    },
+                  },
+                  required: ['status', 'data'],
+                },
+              },
+            },
+          },
+          '404': {
+            description: 'Event not found',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
+        },
+      },
+    },
     '/api/events/{id}': {
       get: {
         tags: ['Events'],
@@ -582,7 +680,8 @@ export const swaggerSpec = {
     '/api/events/{id}/tiers': {
       post: {
         tags: ['Events'],
-        summary: 'Add a ticket tier to an event (PANITIA only)',
+        summary: 'Add a ticket tier to an owned event (PANITIA owner only)',
+        description: 'Requires PANITIA role and event ownership (Event.createdBy). For seated stadium events, adding tiers is locked after the first order or ticket exists and capped at 3 tiers.',
         security: [{ cookieAuth: [] }],
         parameters: [
           {
@@ -627,7 +726,7 @@ export const swaggerSpec = {
             },
           },
           '403': {
-            description: 'Forbidden: requires PANITIA role',
+            description: 'Forbidden: requires PANITIA role and event ownership',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/ErrorResponse' },
@@ -642,71 +741,27 @@ export const swaggerSpec = {
               },
             },
           },
+          '409': {
+            description: 'Seated event layout is locked after first reservation/ticket or max 3 tiers reached',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
         },
       },
     },
     '/api/tickets/book': {
       post: {
         tags: ['Tickets'],
-        summary: 'Book a ticket with pessimistic row-level locking (PARTICIPANT only)',
+        deprecated: true,
+        summary: 'Retired direct booking: use the order checkout lifecycle',
         security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/BookTicketRequest' },
-            },
-          },
-        },
         responses: {
-          '201': {
-            description: 'Ticket booked successfully',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/TicketResponse' },
-              },
-            },
-          },
-          '400': {
-            description: 'Validation failed',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/ValidationErrorResponse' },
-              },
-            },
-          },
-          '401': {
-            description: 'Authentication required',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/ErrorResponse' },
-              },
-            },
-          },
-          '403': {
-            description: 'Forbidden: requires PARTICIPANT role',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/ErrorResponse' },
-              },
-            },
-          },
-          '404': {
-            description: 'Ticket tier not found',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/ErrorResponse' },
-              },
-            },
-          },
-          '409': {
-            description: 'Ticket quota is sold out',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/ErrorResponse' },
-              },
-            },
-          },
+          '410': { description: 'Direct ticket issuance is disabled; use /api/orders' },
+          '401': { description: 'Authentication required' },
+          '403': { description: 'Participant role required' },
         },
       },
     },
@@ -746,7 +801,8 @@ export const swaggerSpec = {
     '/api/tickets/checkin': {
       post: {
         tags: ['Tickets'],
-        summary: 'Validate and check in a ticket QR code atomically (PANITIA only)',
+        summary: 'Validate and check in a ticket QR code atomically (PANITIA event owner only)',
+        description: 'Scoped to tickets belonging to events owned by the authenticated PANITIA user (Event.createdBy). Foreign tickets are not mutated and return 404 without disclosing status or attendee PII.',
         security: [{ cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -789,14 +845,141 @@ export const swaggerSpec = {
               },
             },
           },
-          '409': {
-            description: 'Ticket already used, cancelled, or not found',
+          '404': {
+            description: 'Ticket not found or does not belong to an event owned by this PANITIA user',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/ErrorResponse' },
               },
             },
           },
+          '409': {
+            description: 'Ticket already used or cancelled',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/orders': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Create a PENDING_PAYMENT order with 10-minute seat/quota hold (PARTICIPANT only)',
+        description: 'Requires Idempotency-Key per purchase intent. Same user/key/body returns the existing order (200); changed payload returns 409. Reuse the key after uncertain network responses.',
+        parameters: [{ in: 'header', name: 'Idempotency-Key', required: true, schema: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' } }],
+        security: [{ cookieAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/BookTicketRequest' },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Order created and seat/quota held for 10 minutes' },
+          '200': { description: 'Existing order replayed; no new hold. Order includes tickets[] and legacy ticket preview.' },
+          '409': { description: 'Quota sold out or seat already booked/held' },
+        },
+      },
+    },
+    '/api/orders/my': {
+      get: {
+        tags: ['Orders'],
+        summary: 'List orders owned by current PARTICIPANT',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'List of orders' } },
+      },
+    },
+    '/api/orders/{id}': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Get single order details by ID',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Order details' }, '404': { description: 'Order not found' } },
+      },
+    },
+    '/api/orders/{id}/snap-token': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Create or reuse a Midtrans Snap token aligned to the order 10-minute hold (PARTICIPANT only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Snap token, redirectUrl, clientKey, snapJsUrl, and expiresAt' },
+          '409': { description: 'Order not pending, free order, or <20 seconds remaining' },
+          '503': { description: 'Midtrans payment provider not enabled' },
+        },
+      },
+    },
+    '/api/orders/{id}/sync': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Fallback server-to-server status reconciliation with Midtrans Core Status API (PARTICIPANT only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Idempotently reconciled order and issued tickets[]' },
+          '503': { description: 'Midtrans payment provider not enabled' },
+        },
+      },
+    },
+    '/api/webhooks/midtrans': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Midtrans server-to-server HTTP notification webhook (verified via SHA-512 signature_key)',
+        description: 'Mounted ahead of productionOrigin; authenticates strictly via SHA-512 timingSafeEqual signature verification and settles atomically via reconcileOrderFromProvider.',
+        responses: {
+          '200': { description: 'Notification verified and reconciled idempotently' },
+          '401': { description: 'Invalid or missing Midtrans signature_key' },
+          '503': { description: 'Midtrans payment provider not enabled' },
+        },
+      },
+    },
+    '/api/orders/{id}/pay': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Demo settlement only: requires PAYMENT_SIMULATION=true and nonproduction environment',
+        description: 'Production and default configurations return 503 without issuing tickets. No real provider settlement is implemented.',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['paymentMethod'],
+                properties: {
+                  paymentMethod: {
+                    type: 'string',
+                    enum: ['QRIS', 'VA_BCA', 'VA_MANDIRI', 'VA_BNI', 'GOPAY', 'OVO'],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Payment confirmed and E-Ticket(s) issued (nonproduction simulation only)' },
+          '409': { description: 'Order expired, cancelled, or already paid' },
+          '503': { description: 'Payment settlement unavailable (default configuration or production environment)' },
+        },
+      },
+    },
+    '/api/orders/{id}/cancel': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Cancel PENDING_PAYMENT order and immediately release seat/quota',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Order cancelled and seat released' },
+          '409': { description: 'Order cannot be cancelled' },
         },
       },
     },

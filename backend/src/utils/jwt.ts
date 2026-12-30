@@ -11,10 +11,11 @@ export interface AuthPayload {
   userId: string;
   email: string;
   role: Role;
+  sessionVersion?: number;
 }
 
 export function signAuthToken(payload: AuthPayload): string {
-  return jwt.sign(payload, env.JWT_SECRET, {
+  return jwt.sign({ ...payload, sessionVersion: payload.sessionVersion ?? 0 }, env.JWT_SECRET, {
     expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
   });
 }
@@ -25,6 +26,7 @@ export function verifyAuthToken(token: string): AuthPayload {
   if (
     typeof decoded !== 'object' ||
     decoded === null ||
+    !Number.isInteger(decoded.sessionVersion) || decoded.sessionVersion < 0 ||
     typeof decoded.userId !== 'string' ||
     typeof decoded.email !== 'string' ||
     (decoded.role !== Role.PARTICIPANT && decoded.role !== Role.PANITIA)
@@ -36,14 +38,16 @@ export function verifyAuthToken(token: string): AuthPayload {
     userId: decoded.userId,
     email: decoded.email,
     role: decoded.role,
+    sessionVersion: decoded.sessionVersion,
   };
 }
 
 function isCookieSecure(): boolean {
+  if (env.NODE_ENV === 'production') return true;
   if (env.COOKIE_SECURE !== undefined) {
     return env.COOKIE_SECURE === 'true';
   }
-  return env.NODE_ENV === 'production';
+  return false;
 }
 
 export function getAuthCookieOptions(): CookieOptions {

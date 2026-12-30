@@ -13,13 +13,14 @@ const mockTx = vi.hoisted(() => ({
 }));
 
 const mockPrisma = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
   $transaction: vi.fn(async (callback: (tx: typeof mockTx) => Promise<unknown>) =>
     callback(mockTx),
   ),
   ticket: {
     findMany: vi.fn(),
     updateMany: vi.fn(),
-    findUnique: vi.fn(),
+    findFirst: vi.fn(),
   },
   $disconnect: vi.fn(),
 }));
@@ -59,8 +60,12 @@ function panitiaCookie(): string {
 describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.user.findUnique.mockImplementation(async ({ where }) => ({
+      id: where.id, email: 'budi@kampus.ac.id', sessionVersion: 0,
+      role: where.id === PANITIA_ID ? Role.PANITIA : Role.PARTICIPANT,
+    }));
     mockPrisma.$transaction.mockImplementation(
-      async (callback: (tx: typeof mockTx) => Promise<unknown>) => callback(mockTx),
+      async (callback: (tx: unknown) => Promise<unknown>) => callback({ ...mockTx, ticket: { ...mockTx.ticket, ...mockPrisma.ticket } }),
     );
   });
 
@@ -92,91 +97,12 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
       expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
 
-    it('returns 404 when ticket tier does not exist', async () => {
-      mockTx.$queryRaw.mockResolvedValue([]);
-
-      const res = await request(app)
-        .post('/api/tickets/book')
-        .set('Cookie', participantCookie())
-        .send({ tierId: TIER_ID });
-
-      expect(res.status).toBe(404);
-      expect(res.body.message).toBe('Ticket tier not found');
-      expect(mockTx.ticketTier.update).not.toHaveBeenCalled();
+    it('retires direct issuance without touching quota or tickets', async () => {
+      const res = await request(app).post('/api/tickets/book')
+        .set('Cookie', participantCookie()).send({ tierId: TIER_ID });
+      expect(res.status).toBe(410);
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
       expect(mockTx.ticket.create).not.toHaveBeenCalled();
-    });
-
-    it('returns 409 when remaining_quota is 0 and rolls back without decrement or ticket creation', async () => {
-      mockTx.$queryRaw.mockResolvedValue([{ id: TIER_ID, remaining_quota: 0 }]);
-
-      const res = await request(app)
-        .post('/api/tickets/book')
-        .set('Cookie', participantCookie())
-        .send({ tierId: TIER_ID });
-
-      expect(res.status).toBe(409);
-      expect(res.body.status).toBe('error');
-      expect(mockTx.ticketTier.update).not.toHaveBeenCalled();
-      expect(mockTx.ticket.create).not.toHaveBeenCalled();
-    });
-
-    it('returns 201 on valid booking using $transaction + FOR UPDATE lock, decrements quota, and creates VALID ticket', async () => {
-      const createdTicket = {
-        id: TICKET_ID,
-        ticketCode: TICKET_CODE,
-        userId: PARTICIPANT_ID,
-        tierId: TIER_ID,
-        status: TicketStatus.VALID,
-        checkedInAt: null,
-        createdAt: new Date('2026-11-25T01:00:00.000Z'),
-        tier: {
-          id: TIER_ID,
-          eventId: EVENT_ID,
-          name: 'VIP Pass',
-          price: 100000,
-          totalQuota: 10,
-          remainingQuota: 0,
-          event: {
-            id: EVENT_ID,
-            title: 'TechFest 2026',
-            eventDate: new Date('2026-12-10T09:00:00.000Z'),
-            location: 'Auditorium A',
-          },
-        },
-      };
-
-      mockTx.$queryRaw.mockResolvedValue([{ id: TIER_ID, remaining_quota: 1 }]);
-      mockTx.ticketTier.update.mockResolvedValue({ id: TIER_ID, remainingQuota: 0 });
-      mockTx.ticket.create.mockResolvedValue(createdTicket);
-
-      const res = await request(app)
-        .post('/api/tickets/book')
-        .set('Cookie', participantCookie())
-        .send({ tierId: TIER_ID });
-
-      expect(res.status).toBe(201);
-      expect(res.body.status).toBe('success');
-      expect(res.body.data.ticket.id).toBe(TICKET_ID);
-      expect(res.body.data.ticket.status).toBe(TicketStatus.VALID);
-
-      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(mockTx.$queryRaw).toHaveBeenCalledTimes(1);
-      const queryStrings = mockTx.$queryRaw.mock.calls[0][0] as readonly string[];
-      expect(queryStrings.join(' ')).toContain('FOR UPDATE');
-
-      expect(mockTx.ticketTier.update).toHaveBeenCalledWith({
-        where: { id: TIER_ID },
-        data: { remainingQuota: { decrement: 1 } },
-      });
-      expect(mockTx.ticket.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: {
-            userId: PARTICIPANT_ID,
-            tierId: TIER_ID,
-            status: TicketStatus.VALID,
-          },
-        }),
-      );
     });
   });
 
@@ -274,7 +200,7 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
     it('returns 200 on first valid scan using atomic updateMany', async () => {
       const checkedInAt = new Date('2026-11-25T02:00:00.000Z');
       mockPrisma.ticket.updateMany.mockResolvedValue({ count: 1 });
-      mockPrisma.ticket.findUnique.mockResolvedValue({
+      mockPrisma.ticket.findFirst.mockResolvedValue({
         id: TICKET_ID,
         ticketCode: TICKET_CODE,
         userId: PARTICIPANT_ID,
@@ -310,6 +236,7 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
       expect(mockPrisma.ticket.updateMany).toHaveBeenCalledWith({
         where: {
           ticketCode: TICKET_CODE,
+          tier: { event: { createdBy: PANITIA_ID } },
           status: TicketStatus.VALID,
         },
         data: {
@@ -321,7 +248,7 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
 
     it('returns 409 Ticket already used when updateMany matches 0 rows and ticket is USED', async () => {
       mockPrisma.ticket.updateMany.mockResolvedValue({ count: 0 });
-      mockPrisma.ticket.findUnique.mockResolvedValue({ status: TicketStatus.USED });
+      mockPrisma.ticket.findFirst.mockResolvedValue({ status: TicketStatus.USED });
 
       const res = await request(app)
         .post('/api/tickets/checkin')
@@ -335,17 +262,17 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
 
     it('returns 409 when updateMany matches 0 rows and ticket does not exist or is CANCELLED', async () => {
       mockPrisma.ticket.updateMany.mockResolvedValue({ count: 0 });
-      mockPrisma.ticket.findUnique.mockResolvedValue(null);
+      mockPrisma.ticket.findFirst.mockResolvedValue(null);
 
       const missingRes = await request(app)
         .post('/api/tickets/checkin')
         .set('Cookie', panitiaCookie())
         .send({ ticketCode: TICKET_CODE });
 
-      expect(missingRes.status).toBe(409);
+      expect(missingRes.status).toBe(404);
       expect(missingRes.body.status).toBe('error');
 
-      mockPrisma.ticket.findUnique.mockResolvedValue({ status: TicketStatus.CANCELLED });
+      mockPrisma.ticket.findFirst.mockResolvedValue({ status: TicketStatus.CANCELLED });
 
       const cancelledRes = await request(app)
         .post('/api/tickets/checkin')

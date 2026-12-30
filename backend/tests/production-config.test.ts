@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseEnvironment } from '../src/config/envSchema';
+import { env } from '../src/config/env';
+import { getAuthCookieOptions, getClearCookieOptions } from '../src/utils/jwt';
+import { productionOrigin } from '../src/middlewares/productionOrigin';
+import { Request, Response } from 'express';
+import request from 'supertest';
+import app from '../src/app';
+const production = {
+  NODE_ENV: 'production', JWT_SECRET: 'f82a59d6310c4a7b9d20e86f53a41c7e',
+  DATABASE_URL: 'postgresql://app:6ad3f8b190e4c762@db:5432/tixflow',
+  CORS_ORIGIN: 'https://tickets.example.com',
+};
+describe('Production configuration guardrails', () => {
+  it('accepts explicit secure configuration and trusts no proxy by default', () => {
+    expect(parseEnvironment(production).TRUST_PROXY_CIDRS).toEqual([]);
+  });
+  it.each([
+    ['JWT_SECRET', 'short'], ['JWT_SECRET', 'tixflow-docker-jwt-secret-key-change-in-production'],
+    ['JWT_SECRET', 'change-this-super-secret-jwt-key-in-production-min-32-chars'],
+    ['DATABASE_URL', 'postgresql://postgres:postgres@db:5432/tixflow'],
+    ['DATABASE_URL', 'postgresql://postgres@db:5432/tixflow'],
+    ['CORS_ORIGIN', 'http://localhost:3000'], ['CORS_ORIGIN', '*'],
+    ['CORS_ORIGIN', 'https://tickets.example.com/path'], ['CORS_ORIGIN', 'https://*.example.com'],
+    ['COOKIE_SECURE', 'false'], ['PAYMENT_SIMULATION', 'true'], ['ALLOW_DEMO_SEED', 'true'],
+    ['TRUST_PROXY_CIDRS', 'true'], ['TRUST_PROXY_CIDRS', '0.0.0.0/0'], ['TRUST_PROXY_CIDRS', '::/0'],
+    ['JWT_EXPIRES_IN', 'forever'],
+  ])('rejects unsafe %s=%s', (key, value) => {
+    expect(() => parseEnvironment({ ...production, [key]: value })).toThrow();
+  });
+  it('allows deliberate development defaults', () => {
+    expect(parseEnvironment({ NODE_ENV: 'development', JWT_SECRET: 'development-only-secret', DATABASE_URL: 'postgresql://postgres:postgres@localhost/test', COOKIE_SECURE: 'false' }).NODE_ENV).toBe('development');
+  });
+  it('accepts only explicit proxy addresses/subnets', () => {
+    expect(parseEnvironment({ ...production, TRUST_PROXY_CIDRS: '127.0.0.1/32,::1,172.18.0.2' }).TRUST_PROXY_CIDRS).toHaveLength(3);
+  });
+  it('does not print secrets or credentials in validation errors', () => {
+    const password = 'short-private';
+    try { parseEnvironment({ ...production, DATABASE_URL: `postgresql://app:${password}@db/test` }); }
+    catch (error) { expect(String(error)).not.toContain(password); expect(String(error)).not.toContain('postgresql://'); return; }
+    throw new Error('Expected validation failure');
+  });
+  it('requires Midtrans keys when PAYMENT_PROVIDER=midtrans without leaking keys', () => {
+    const secretVal = 'SB-Mid-short';
+    expect(() => parseEnvironment({ ...production, PAYMENT_PROVIDER: 'midtrans' })).toThrow();
+    try {
+      parseEnvironment({ ...production, PAYMENT_PROVIDER: 'midtrans', MIDTRANS_SERVER_KEY: secretVal });
+    } catch (error) {
+      expect(String(error)).not.toContain(secretVal);
+    }
+    const ok = parseEnvironment({
+      ...production,
+      PAYMENT_PROVIDER: 'midtrans',
+      MIDTRANS_SERVER_KEY: 'SB-Mid-server-valid-test-key',
+      MIDTRANS_CLIENT_KEY: 'SB-Mid-client-valid-test-key',
+    });
+    expect(ok.PAYMENT_PROVIDER).toBe('midtrans');
+    expect(ok.MIDTRANS_IS_PRODUCTION).toBe('false');
+  });
+  it('accepts bounded TRUST_PROXY_HOPS (1 or 2) and rejects invalid or conflicting proxy config', () => {
+    expect(parseEnvironment({ ...production, TRUST_PROXY_HOPS: '1' }).TRUST_PROXY_HOPS).toBe(1);
+    expect(parseEnvironment({ ...production, TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);
+    for (const bad of ['0', '3', '-1', 'true', 'abc']) {
+      expect(() => parseEnvironment({ ...production, TRUST_PROXY_HOPS: bad })).toThrow();
+    }
+    expect(() =>
+      parseEnvironment({ ...production, TRUST_PROXY_HOPS: '1', TRUST_PROXY_CIDRS: '127.0.0.1/32' }),
+    ).toThrow();
+  });
+});
+describe('Production cookie and Origin enforcement', () => {
+  const saved = { ...env };
+  afterEach(() => Object.assign(env, saved));
+  it('always uses Secure, HttpOnly, SameSite=Lax cookies in production', () => {
+    env.NODE_ENV = 'production'; env.COOKIE_SECURE = 'false';
+    for (const options of [getAuthCookieOptions(), getClearCookieOptions()]) expect(options).toMatchObject({ secure: true, httpOnly: true, sameSite: 'lax' });
+  });
+  it.each([undefined, 'https://attacker.example.com', 'null'])('rejects a production write from %s', (origin) => {
+    env.NODE_ENV = 'production'; env.CORS_ORIGIN = production.CORS_ORIGIN;
+    const next = vi.fn();
+    productionOrigin({ method: 'POST', get: () => origin } as unknown as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }));
+  });
+  it('enforces Origin on real Express routes and keeps health accessible', async () => {
+    env.NODE_ENV = 'production'; env.CORS_ORIGIN = production.CORS_ORIGIN;
+    expect((await request(app).post('/api/auth/logout')).status).toBe(403);
+    expect((await request(app).post('/api/auth/logout').set('Origin', 'https://other.example.com')).status).toBe(403);
+    const logout = await request(app).post('/api/auth/logout').set('Origin', production.CORS_ORIGIN);
+    expect(logout.status).toBe(200);
+    expect(String(logout.headers['set-cookie'])).toContain('Secure');
+    expect((await request(app).get('/api/health')).status).toBe(200);
+  });
+  it('allows the configured frontend and read-only health checks', () => {
+    env.NODE_ENV = 'production'; env.CORS_ORIGIN = production.CORS_ORIGIN;
+    for (const req of [{ method: 'POST', get: () => production.CORS_ORIGIN }, { method: 'GET', get: () => undefined }]) {
+      const next = vi.fn(); productionOrigin(req as unknown as Request, {} as Response, next);
+      expect(next).toHaveBeenCalledWith();
+    }
+  });
+});

@@ -46,10 +46,12 @@ export interface EventItem {
 }
 
 export interface TicketItem {
+  orderId?: string | null;
   id: string;
   ticketCode: string;
   userId: string;
   tierId: string;
+  seatNumber?: string | null;
   status: TicketStatus;
   checkedInAt: string | null;
   createdAt: string;
@@ -57,6 +59,63 @@ export interface TicketItem {
   tier?: TicketTier & {
     event?: EventSummary;
   };
+}
+
+export interface BookedSeatItem {
+  tierId: string;
+  seatNumber: string;
+}
+
+export interface HeldSeatItem {
+  tierId: string;
+  seatNumber: string;
+  expiresAt: string;
+}
+
+export type OrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+
+export type PaymentMethod =
+  | 'QRIS'
+  | 'VA_BCA'
+  | 'VA_MANDIRI'
+  | 'VA_BNI'
+  | 'GOPAY'
+  | 'OVO';
+
+export interface OrderItem {
+  id: string;
+  orderCode: string;
+  userId: string;
+  tierId: string;
+  seatNumber?: string | null;
+  quantity?: number;
+  amount: number;
+  adminFee: number;
+  totalAmount: number;
+  paymentMethod?: PaymentMethod | null;
+  paymentRef?: string | null;
+  snapToken?: string | null;
+  providerStatus?: string | null;
+  providerPaymentType?: string | null;
+  reconciliationNote?: string | null;
+  status: OrderStatus;
+  expiresAt: string;
+  paidAt?: string | null;
+  ticketId?: string | null;
+  createdAt: string;
+  tier?: TicketTier & {
+    event?: EventSummary;
+  };
+  ticket?: TicketItem | null;
+  tickets?: TicketItem[];
+}
+
+export interface SnapTokenResponse {
+  snapToken: string;
+  snapRedirectUrl: string;
+  clientKey: string;
+  snapJsUrl: string;
+  expiresAt: string;
 }
 
 export interface FieldValidationError {

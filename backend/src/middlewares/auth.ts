@@ -1,3 +1,4 @@
+import { prisma } from '../config/prisma';
 import { Role } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { AppError } from '../utils/appError';
@@ -11,7 +12,7 @@ declare global {
   }
 }
 
-export function authenticate(req: Request, _res: Response, next: NextFunction): void {
+export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const token = req.cookies?.[AUTH_COOKIE_NAME];
 
   if (typeof token !== 'string' || token.length === 0) {
@@ -19,11 +20,27 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
     return;
   }
 
+  let payload: AuthPayload;
   try {
-    req.user = verifyAuthToken(token);
-    next();
+    payload = verifyAuthToken(token);
   } catch {
     next(new AppError(401, 'Invalid or expired authentication token'));
+    return;
+  }
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, role: true, sessionVersion: true },
+    });
+    if (!user || user.sessionVersion !== payload.sessionVersion || user.role !== payload.role) {
+      next(new AppError(401, 'Session revoked. Please sign in again.'));
+      return;
+    }
+    req.user = { userId: user.id, email: user.email, role: user.role, sessionVersion: user.sessionVersion };
+    next();
+  } catch (err) {
+    // Database failures must not fall back to trusting JWT claims.
+    next(err);
   }
 }
 

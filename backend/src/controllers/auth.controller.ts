@@ -8,6 +8,7 @@ import {
   getAuthCookieOptions,
   getClearCookieOptions,
   signAuthToken,
+  verifyAuthToken,
 } from '../utils/jwt';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -86,6 +87,7 @@ export async function login(
       select: {
         ...publicUserSelect,
         passwordHash: true,
+        sessionVersion: true,
       },
     });
 
@@ -110,6 +112,7 @@ export async function login(
       userId: user.id,
       email: user.email,
       role: user.role,
+      sessionVersion: userRecord.sessionVersion,
     });
 
     res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
@@ -122,12 +125,22 @@ export async function login(
   }
 }
 
-export function logout(_req: Request, res: Response): void {
-  res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
-  res.status(200).json({
-    status: 'success',
-    message: 'Logged out successfully',
-  });
+export async function logout(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const token = req.cookies?.[AUTH_COOKIE_NAME];
+    let payload;
+    try { payload = typeof token === 'string' ? verifyAuthToken(token) : undefined; } catch { /* Already invalid */ }
+    if (payload) {
+      // Logout invalidates all sessions at this version. Replaying an old logout
+      // cannot revoke a newer login because this update is conditional.
+      await prisma.user.updateMany({
+        where: { id: payload.userId, sessionVersion: payload.sessionVersion },
+        data: { sessionVersion: { increment: 1 } },
+      });
+    }
+    res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
+    res.status(200).json({ status: 'success', message: 'Logged out successfully' });
+  } catch (err) { next(err); }
 }
 
 export async function me(

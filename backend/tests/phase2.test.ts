@@ -13,9 +13,13 @@ const mockPrisma = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
   },
+  order: { findMany: vi.fn() },
   ticketTier: {
     create: vi.fn(),
   },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(),
+  $executeRaw: vi.fn().mockResolvedValue(0),
   $disconnect: vi.fn(),
 }));
 
@@ -39,7 +43,14 @@ function getSetCookies(res: request.Response): string[] {
 
 describe('TixFlow Phase 2 API', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    mockPrisma.$executeRaw.mockResolvedValue(0);
+    mockPrisma.order.findMany.mockResolvedValue([]);
+    mockPrisma.$transaction.mockImplementation(async (fn) => fn(mockPrisma));
+    mockPrisma.user.findUnique.mockImplementation(async ({ where }) => ({
+      id: where.id, email: 'budi@kampus.ac.id', sessionVersion: 0,
+      role: where.id === SAMPLE_PANITIA_ID ? Role.PANITIA : Role.PARTICIPANT,
+    }));
   });
 
   describe('Health & Swagger Docs', () => {
@@ -189,6 +200,7 @@ describe('TixFlow Phase 2 API', () => {
         name: 'Budi Santoso',
         email: 'budi@kampus.ac.id',
         role: Role.PARTICIPANT,
+        sessionVersion: 0,
         createdAt: now,
         passwordHash,
       });
@@ -234,6 +246,7 @@ describe('TixFlow Phase 2 API', () => {
         name: 'Budi Santoso',
         email: 'budi@kampus.ac.id',
         role: Role.PARTICIPANT,
+        sessionVersion: 0,
         createdAt: now,
       });
 
@@ -421,7 +434,7 @@ describe('TixFlow Phase 2 API', () => {
         .send({ name: 'VIP', price: 100000, totalQuota: 20 });
       expect(missingEventRes.status).toBe(404);
 
-      mockPrisma.event.findUnique.mockResolvedValue({ id: SAMPLE_EVENT_ID });
+      mockPrisma.event.findUnique.mockResolvedValue({ id: SAMPLE_EVENT_ID, createdBy: SAMPLE_PANITIA_ID, title: 'Local concert', ticketTiers: [] });
       mockPrisma.ticketTier.create.mockResolvedValue({
         id: SAMPLE_TIER_ID,
         eventId: SAMPLE_EVENT_ID,

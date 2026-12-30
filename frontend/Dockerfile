@@ -15,10 +15,16 @@ COPY tsconfig.json next.config.ts postcss.config.mjs tailwind.config.ts ./
 COPY public ./public
 COPY src ./src
 
-ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ARG DEPLOYMENT_ENV=production
+ENV DEPLOYMENT_ENV=$DEPLOYMENT_ENV
+ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG BACKEND_API_URL
+ENV BACKEND_API_URL=$BACKEND_API_URL
+ENV DOCKER_BUILD=true
 ENV NEXT_TELEMETRY_DISABLED=1
 
+RUN node -e "const mode=process.env.DEPLOYMENT_ENV; if(!['development','production'].includes(mode)) throw new Error('Invalid DEPLOYMENT_ENV'); if(mode==='production'){const target=process.env.NEXT_PUBLIC_API_URL==='same-origin'?process.env.BACKEND_API_URL:process.env.NEXT_PUBLIC_API_URL; let u; try{u=new URL(target)}catch{throw new Error('Production requires NEXT_PUBLIC_API_URL (or BACKEND_API_URL when same-origin)')}; if(u.protocol!=='https:'||u.origin!==target) throw new Error('Production requires an exact HTTPS API origin')}"
 RUN npm run build
 
 # Stage 3: Minimal production runtime

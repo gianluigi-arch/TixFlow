@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import app from '../src/app';
+import { prisma } from '../src/config/prisma';
+import { env } from '../src/config/env';
+import { signAuthToken, AUTH_COOKIE_NAME } from '../src/utils/jwt';
+async function main() {
+  if (env.NODE_ENV !== 'test' || env.PAYMENT_SIMULATION !== 'true' || new URL(env.DATABASE_URL).pathname !== '/tixflow_stage4') throw new Error('Requires isolated tixflow_stage4 database in test simulation mode');
+  const runId = randomUUID();
+  const a = await prisma.user.create({ data: { name: 'Owner A', email: `${runId}-a@test.local`, passwordHash: 'test-only', role: 'PANITIA' } });
+  const b = await prisma.user.create({ data: { name: 'Owner B', email: `${runId}-b@test.local`, passwordHash: 'test-only', role: 'PANITIA' } });
+  const buyer = await prisma.user.create({ data: { name: 'Buyer', email: `${runId}-buyer@test.local`, passwordHash: 'test-only' } });
+  const cookie = (u: typeof a) => `${AUTH_COOKIE_NAME}=${signAuthToken({ userId: u.id, email: u.email, role: u.role, sessionVersion: u.sessionVersion })}`;
+  const eventBody = { title: 'Local regression concert', description: 'Event ownership regression test', eventDate: '2027-12-01T00:00:00Z', location: 'Jakarta' };
+  const eventA = await request(app).post('/api/events').set('Cookie', cookie(a)).send({ ...eventBody, createdBy: b.id });
+  assert.equal(eventA.status, 201); assert.equal(eventA.body.data.event.createdBy, a.id);
+  const eventB = await request(app).post('/api/events').set('Cookie', cookie(b)).send(eventBody);
+  assert.equal(eventB.status, 201);
+  const id = eventA.body.data.event.id;
+  const managed = await request(app).get('/api/events/managed').set('Cookie', cookie(a));
+  assert.equal(managed.status, 200);
+  assert.deepEqual(managed.body.data.events.map((e: { id: string }) => e.id), [id]);
+  assert.equal((await request(app).get('/api/events/managed').set('Cookie', cookie(buyer))).status, 403);
+  const catalog = await request(app).get('/api/events');
+  assert.equal(catalog.status, 200);
+  assert.ok(catalog.body.data.events.some((e: { id: string }) => e.id === id));
+  assert.ok(catalog.body.data.events.some((e: { id: string }) => e.id === eventB.body.data.event.id));
+  const tierBody = { name: 'General', price: 10000, totalQuota: 10 };
+  const denied = await request(app).post(`/api/events/${id}/tiers`).set('Cookie', cookie(b)).send(tierBody);
+  assert.equal(denied.status, 403); assert.equal(await prisma.ticketTier.count({ where: { eventId: id } }), 0);
+  const tierResponse = await request(app).post(`/api/events/${id}/tiers`).set('Cookie', cookie(a)).send(tierBody);
+  assert.equal(tierResponse.status, 201);
+  const orderResponse = await request(app).post('/api/orders').set('Cookie', cookie(buyer)).set('Idempotency-Key', randomUUID()).send({ tierId: tierResponse.body.data.tier.id, quantity: 2 });
+  assert.equal(orderResponse.status, 201);
+  const payment = await request(app).post(`/api/orders/${orderResponse.body.data.order.id}/pay`).set('Cookie', cookie(buyer)).send({ paymentMethod: 'QRIS' });
+  assert.equal(payment.status, 200);
+  const ticket = payment.body.data.tickets[0];
+  const scan = (who: typeof a, code = ticket.ticketCode) => request(app).post('/api/tickets/checkin').set('Cookie', cookie(who)).send({ ticketCode: code });
+  const blocked = await scan(b);
+  assert.equal(blocked.status, 404); assert.equal(blocked.body.data, undefined);
+  assert.equal((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status, 'VALID');
+  const scans = await Promise.all([scan(a), scan(a), scan(b)]);
+  assert.deepEqual(scans.map(r => r.status).sort(), [200, 404, 409]);
+  assert.equal((await scan(b)).status, 404); // Foreign used tickets disclose no status or attendee PII.
+  assert.equal((await scan(buyer)).status, 403);
+  assert.equal((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status, 'USED');
+  assert.equal((await prisma.ticket.findUniqueOrThrow({ where: { id: payment.body.data.tickets[1].id } })).status, 'VALID');
+  // Changing ownership immediately changes resource access, without trusting the token's old scope.
+  await prisma.event.update({ where: { id }, data: { createdBy: b.id } });
+  assert.equal((await scan(a, payment.body.data.tickets[1].ticketCode)).status, 404);
+  assert.equal((await scan(b, payment.body.data.tickets[1].ticketCode)).status, 200);
+  console.log('PASS: owner-only event listing/tiers/check-in; public catalog; forged owner ignored; no foreign PII; concurrent scans; ownership transfer; checkout and multi-ticket regression.');
+}
+main().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => prisma.$disconnect());

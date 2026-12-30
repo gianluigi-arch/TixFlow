@@ -18,16 +18,34 @@ enum TicketStatus {
   CANCELLED
 }
 
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  QRIS
+  VA_BCA
+  VA_MANDIRI
+  VA_BNI
+  GOPAY
+  OVO
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   name         String
   email        String   @unique
+  sessionVersion Int @default(0) @map("session_version")
   passwordHash String   @map("password_hash")
   role         Role     @default(PARTICIPANT)
   createdAt    DateTime @default(now()) @map("created_at")
 
   events  Event[]
   tickets Ticket[]
+  orders  Order[]
 
   @@map("users")
 }
@@ -57,6 +75,7 @@ model TicketTier {
 
   event   Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
   tickets Ticket[]
+  orders  Order[]
 
   @@map("ticket_tiers")
 }
@@ -66,12 +85,55 @@ model Ticket {
   ticketCode  String       @unique @default(uuid()) @map("ticket_code")
   userId      String       @map("user_id") @db.Uuid
   tierId      String       @map("tier_id") @db.Uuid
+  seatNumber  String?      @map("seat_number") @db.VarChar(32)
   status      TicketStatus @default(VALID)
   checkedInAt DateTime?    @map("checked_in_at")
   createdAt   DateTime     @default(now()) @map("created_at")
 
-  user User       @relation(fields: [userId], references: [id])
-  tier TicketTier @relation(fields: [tierId], references: [id])
+  user  User       @relation(fields: [userId], references: [id])
+  tier  TicketTier @relation(fields: [tierId], references: [id])
+  legacyOrder Order? @relation("LegacyOrderTicket")
+  orderId String? @map("order_id") @db.Uuid
+  order Order? @relation("OrderTickets", fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
 
   @@map("tickets")
+}
+
+model Order {
+  id            String         @id @default(uuid()) @db.Uuid
+  orderCode     String         @unique @map("order_code") @db.VarChar(32)
+  userId        String         @map("user_id") @db.Uuid
+  tierId        String         @map("tier_id") @db.Uuid
+  seatNumber    String?        @map("seat_number") @db.VarChar(32)
+  quantity      Int            @default(1)
+  amount        Int
+  adminFee      Int            @default(0) @map("admin_fee")
+  totalAmount   Int            @map("total_amount")
+  paymentMethod         PaymentMethod? @map("payment_method")
+  paymentRef            String?        @map("payment_ref") @db.VarChar(64)
+  snapToken             String?        @map("snap_token") @db.VarChar(255)
+  snapRedirectUrl       String?        @map("snap_redirect_url") @db.Text
+  providerTransactionId String?        @map("provider_transaction_id") @db.VarChar(128)
+  providerStatus        String?        @map("provider_status") @db.VarChar(32)
+  providerPaymentType   String?        @map("provider_payment_type") @db.VarChar(64)
+  reconciliationNote    String?        @map("reconciliation_note") @db.Text
+  status                OrderStatus    @default(PENDING_PAYMENT)
+  expiresAt     DateTime       @map("expires_at")
+  paidAt        DateTime?      @map("paid_at")
+  ticketId      String?        @unique @map("ticket_id") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  user   User       @relation(fields: [userId], references: [id])
+  tier   TicketTier @relation(fields: [tierId], references: [id])
+  ticket Ticket?    @relation("LegacyOrderTicket", fields: [ticketId], references: [id])
+  tickets Ticket[] @relation("OrderTickets")
+  idempotencyKey String? @map("idempotency_key") @db.VarChar(128)
+
+  @@unique([userId, idempotencyKey])
+
+  @@index([userId, status])
+  @@index([tierId, status, expiresAt])
+  @@map("orders")
 }

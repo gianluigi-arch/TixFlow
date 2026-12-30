@@ -1,24 +1,68 @@
-# TixFlow — Concurrent Campus Event Ticketing & QR Access System
+> **Midtrans Snap Sandbox & Cloud Deploy Ready:** Checkout mendukung **Midtrans Snap Sandbox** (`POST /api/orders/:id/snap-token`, fallback `POST /api/orders/:id/sync`, dan webhook server-to-server `POST /api/webhooks/midtrans` dengan verifikasi SHA-512 `timingSafeEqual` + validasi `gross_amount` `.00` + transaksi atomik idempoten tunggal). Tier gratis (`Rp 0`) diterbitkan atomik dengan batas maksimal **2 tiket gratis/akun/event** & rate limit, sedangkan tier berbayar wajib minimal `Rp 1.000`. Frontend siap deploy di **Vercel** (proxy same-origin `/api/:path*` → **Render** + **Neon PostgreSQL 16**). Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-30-midtrans-snap-deploy-design.md).
 
-Sistem manajemen *ticketing* event kampus berbasis arsitektur *full-stack* yang dirancang untuk menangani **rebutan kuota tiket secara konkuren (anti-overselling)** dan **validasi akses gerbang menggunakan QR Code** secara atomik.
+> **Tahap 4:** Akses panitia dibatasi per pemilik event (`Event.createdBy`) pada `/api/events/managed`, penambahan tier, dan check-in QR. Konfigurasi produksi diwajibkan lolos validasi ketat (`envSchema.ts`, proteksi `Origin`, `COOKIE_SECURE=true`, dan pemisahan `docker-compose.yml` vs `docker-compose.dev.yml`). Lihat [detail kontrol akses dan guardrail produksi](docs/SECURITY-STAGE4.md).
 
-## Tech Stack
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, `qrcode.react`, `html5-qrcode`, `lucide-react`
-- **Backend:** Node.js 22, Express, TypeScript, Zod (validasi input), Swagger UI (`swagger-ui-express`)
-- **Database & ORM:** PostgreSQL 16 + Prisma ORM (dengan SQL migration & `CHECK (remaining_quota >= 0)`)
-- **Security & Auth:** `bcrypt` password hashing, `jsonwebtoken` (HTTP-Only Cookie `tixflow_token`), RBAC (`PARTICIPANT` vs `PANITIA`), `helmet`, `express-rate-limit`
-- **Infrastructure:** Multi-stage Docker & Docker Compose (`db`, `backend`, `frontend`)
+> **Tahap 3:** Pembuatan order sekarang memerlukan `Idempotency-Key`; frontend sudah mengirimkannya. Migrasi baru menambahkan relasi `tickets.order_id` dan key unik per pengguna. Lihat [perubahan kontrak API, migrasi, dan hasil pengujian](docs/SECURITY-STAGE3.md).
+
+> **Tahap 2:** Validasi kursi dan pencabutan sesi memerlukan migrasi database baru. Token lama perlu login ulang; logout mencabut sesi aktif lintas perangkat. Lihat [panduan deployment dan pengujian](docs/SECURITY-STAGE2.md).
+
+> **Batas pembayaran dan seed:** Integrasi settlement provider belum tersedia. `POST /api/orders/:id/pay` ditolak secara default dan selalu ditolak pada `NODE_ENV=production`. Demo lokal dapat diaktifkan dengan `PAYMENT_SIMULATION=true` pada backend nonproduksi. Jangan mengirim uang ke QR/VA demo. Endpoint `/api/tickets/book` telah dipensiunkan (HTTP 410); gunakan lifecycle order. Startup container hanya menjalankan migrasi dan server, tanpa seed. Seed manual membutuhkan `ALLOW_DEMO_SEED=true`, lingkungan nonproduksi, dan database demo tanpa order. Akun demo yang sudah ada tidak otomatis dihapus atau dirotasi oleh perubahan ini.
+
+# TixFlow — World Tour & Local Concert Ticketing & QR Access System
+
+Sistem *ticketing* konser **World Tour & Lokal Indonesia** berbasis arsitektur *full-stack* dengan **denah stadion interaktif (pilih kursi satuan)**, **checkout & built-in payment gateway dengan hold kursi 10 menit**, **pencegahan overselling/double-booking konkuren (`FOR UPDATE`)**, dan **validasi akses gerbang QR Code secara atomik**.
 
 ---
-## UI & API Preview
 
-| Katalog Event (Public) | Kartu Tiket & QR Code (`PARTICIPANT`) |
-| :---: | :---: |
-| ![Katalog Event](docs/screenshots/Katalog%20Event.png) | ![Tiket Saya dan QR Code](docs/screenshots/Tiket%20Saya%20+%20QR%20Code.png) |
+## Fitur Utama
 
-| Dashboard Panitia (`PANITIA`) | Dokumentasi Interaktif Swagger UI |
-| :---: | :---: |
-| ![Dashboard Panitia](docs/screenshots/Dashboard%20Panitia.png) | ![Swagger UI Endpoints](docs/screenshots/Swagger%20UI%20Endpoints.png) |
+- **Katalog Konser World Tour, Festival & Lokal Indonesia (`/`):**
+  - **33 event** mencakup **16 provinsi** Indonesia:
+    - **10 konser World Tour** (`429` kursi demo ter-booking): *BTS @ GBK*, *Coldplay @ GBK*, *BLACKPINK @ GBK*, *My Chemical Romance (MCR) @ JIS*, *Linkin Park @ JIS*, *Bruno Mars @ JIS*, *Avenged Sevenfold (A7X) @ Stadion Madya GBK*, *Green Day @ Stadion Madya GBK*, *Oasis Reunion World Tour @ ICE BSD*, dan *John Mayer @ ICE BSD*.
+    - **10 Festival Multi-Artis** lengkap dengan **Lineup Guest Star berfoto asli** (`6–8` penyanyi/band per festival dalam strip avatar bulat Cast-style dengan hover-highlight): *Sampoerna Fest*, *Pestapora*, *Synchronize Fest*, *We The Fest*, *Soundrenaline*, *Prambanan Jazz Fest*, *Bandung Soundwave Fest*, *Surabaya Loud Fest*, *Bali Sunset Music Fest*, dan *Jogja Indie Showcase*.
+    - **13 konser Tiket Lokal Indonesia** lintas provinsi (*Tulus*, *Padi Reborn*, *Iwan Fals*, *Denny Caknan & Happy Asmara*, *Sheila on 7*, *Dewa 19*, *Noah*, *Slank*, *Raisa*, *Afgan*, *JKT48*, *Kahitna*, dan *Gigi*).
+  - **Interactive LED Pixel Matrix Mosaic Hero (`HeroMosaicWallpaper.tsx`):** Mozaik **30 foto konser asli** dalam *seamless repeating plane* `3×2` (`3240×2160px`) yang bergerak lambat diagonal **135° ke kiri atas** (`65s linear infinite`), dilapisi tekstur **LED Pixel Matrix `5px × 5px`** + soft blur + *Gaussian feather* menyatu ke warna tema (`#F3EEE8` / `#121110`), **spotlight saturasi interaktif 60fps** (`30% → 65%` saat kursor lewat), serta padding bawah aman (`pb-20 sm:pb-24`) agar strip info tidak tertutup mist lip curtain.
+  - **Sticky Hero + Feathered Blur Curtain & Scroll Reveal:** Hero diam menempel (`sticky top-16`) sambil meredup & blur halus (`scale`, `opacity`, `blur`), lalu grid **5 kartu per baris** (*borderless* hover-highlight) naik menutupinya lewat kabut blur progresif (*feathered blur mist*). Setiap kartu dilengkapi **Scroll Reveal (`ScrollReveal.tsx`)** & **Shimmer Skeleton Screen (`.tix-skeleton`, `ConcertCardSkeleton`)** agar scroll cepat tetap mulus tanpa ruang kosong.
+  - **Single-Row 3-Zone Header (`Navbar.tsx` + React Portal):** Kiri jam/sinyal/brand (**klik logo `TixFlow` dari halaman atau tab mana pun otomatis balik ke menu awal** via `tixflow:go-home`), tengah floating pill switcher (`ALL` / `WORLD TOUR` / `FESTIVAL` / `TIKET LOKAL`), kanan 4 kontrol ikon filter (`Search`, `Province`, `Month`, `Schedule` dengan **Modal Kalender Glossy Translucent Glass**) + tombol **Sun/Moon** toggle tema + **Avatar Dropdown** soft-glass (label kiri, ikon kanan). Transparan di atas halaman dan solid saat discroll; pencarian mendukung alias band & nama guest star (`mcr`, `hindia`, `mahalini`, `niki`, `barasuara`, `so7`, dll.).
+  - **Dual Theme System & Semantic Color Tokens (Tahap 1 & Tahap 2 Selesai — Warm DNA):** `ThemeContext.tsx` + inline `<script>` anti-kedip (*zero flash*) di `layout.tsx` (`data-scroll-behavior="smooth"` + favicon `icon.svg` `#1B1A18` / Indigo `#6366F1` / Acid Lime `#C6F135`) + **32 semantic CSS variables** & **4 helper `color-mix`** (`.tix-header-scrolled`, `.tix-popover-glass`, `.tix-modal-glass`, `.tix-curtain-fade`) di `globals.css` (`scrollbar-gutter: stable`, seluruh *legacy override* `html[data-theme='light'] main [...]` sudah dihapus bersih) yang menyatukan undertone hangat di **100% seluruh halaman & komponen UI** (termasuk `Navbar`, `Footer`, `StateViews`, `StatusBadge`, `HeroMosaicWallpaper`, `/`, `/login`, `/register`, `/checkout/[orderId]`, `/my-tickets`, `/events/[id]`, `/admin/dashboard`, dan `/admin/scan`):
+    - **Warm Obsidian Dark (`:root`, default):** `#121110` canvas, `#1B1A18` surface, `#211F1D` elevated, `#262421` subtle tile, `#F3EEE8` ink.
+    - **Warm Cream Light (`html[data-theme='light']`):** `#F3EEE8` canvas, `#FFFDF9` surface, `#FAF7F2` elevated, `#EFE9E0` subtle tile, `#1E1D1B` ink, `#242320` soft charcoal.
+    - **Aturan Hierarki Aksen Terkunci:** **Indigo (`#4338CA` / `#6366F1`)** untuk CTA utama, harga & link; **Warm Charcoal (`#242320` / `#F3EEE8`)** untuk tab aktif & badge `DIPILIH`; **Acid Lime (`#C6F135`)** khusus badge `TIKET VALID` & aksen micro (bar grafik aktif, ring avatar aktif, progress bar tier); serta 3 pasang status semantik (`emerald`/`amber`/`rose`).
+    - **Pengecualian Terkunci:** Quiet zone **QR Code** dan badge **logo resmi bank/e-wallet SVG** tetap putih murni (`#FFFFFF` / `bg-white`), dan warna zona denah stadion SVG (`stadiumLayouts.ts` / `StadiumSeatingMap.tsx`) + gradien `TierPassDeck.tsx` tetap terpisah sebagai konstanta visualisasi domain.
+  - **105 foto asli Wikimedia Commons (tanpa gambar AI):** `69` foto konser & festival di `frontend/public/images/concerts/` + `36` foto profil artis/band guest star di `frontend/public/images/artists/`.
+
+- **Detail Konser Bento Terpadu & Denah Stadion Interaktif (World Tour):**
+  - **1 Shell Bento Persisten 4 Tab (`Ringkasan` | `Pilih Tiket` | `Galeri Konser` | `Ketentuan`):** Tab navigasi terkunci presisi di tengah (`sm:grid-cols-3`, tanpa lompat posisi), **Concert Spotlight Card** dengan feather mask horizontal sesuai tema, **benefit spesifik per level tier** (*Entry / Mid / VIP*) + label akses Bahasa Indonesia (`getTierAccessLabel`), persentase kuota akurat (`Math.round`), dan panel konten `lg:min-h-[342px]` seimbang.
+  - **Ringkasan Pesanan + Interactive Card-Deck Shuffle (`TierPassDeck.tsx`):** Tinggi sidebar terkunci rapi di semua tab, menampilkan tumpukan kartu asli kategori tiket dengan animasi **swing-out & tuck-behind** terkontrol saat ganti kategori (bisa diklik langsung dari dek), **stepper `Jumlah Tiket` (`1–4` per transaksi untuk Lokal/Festival)** tanpa duplikasi daftar tier, dan rincian biaya real-time (`Harga × jumlah + Biaya Layanan 2,5%`).
+  - **4 layout arsitektural unik** dalam satu gaya desain gelap obsidian (dilindungi `.keep-dark` di Mode Terang):
+    1. **`GBK_OVAL` (BTS, Coldplay & BLACKPINK @ GBK):** Full 360° oval tertutup, panggung tengah `STAGE 360°`, VIP `V1–V6`, cincin dalam `Z1–Z8`, cincin luar 12 zona `Z1A–Z12A`.
+    2. **`JIS_HORSESHOE` (MCR, Linkin Park & Bruno Mars @ JIS):** Flat-top U-bowl curam dengan sayap trapesium `W1`/`W2` (`RESTRICTED VIEW`), box VIP tengah `VC1`/`VC2` di belakang `FOH`, Festival `FL`/`FR`, serta lengkung Tier 1–3.
+    3. **`MADYA_OVAL` (A7X & Green Day @ Stadion Madya GBK):** End-stage oval dengan T-runway & B-Stage (`A1–A6`, `SL`/`SR`, `E1*`, `S2*/E2*/N2*`).
+    4. **`SYMPHONY_HALL` (Oasis & John Mayer @ ICE BSD):** Hall simfoni (`F1–F2`, `G1–G3`, `S1–S4`).
+  - **Penamaan Kursi Konsisten (World Tour):** Seluruh 10 konser World Tour memakai penamaan kategori bernomor yang selaras dengan denah (`CAT 3 Tribun Atas`, `CAT 2 Tribun Atas`, `CAT 1 Tribun Bawah`, `Tribun Silver`, `VIP ...` — tanpa kontradiksi *standing* vs nomor kursi) serta zona `Lantai Tengah Kiri/Kanan` (`LOWER_BOWL`) pada denah JIS & Stadion Madya.
+  - Status kursi real-time dari database: **Tersedia** (warna tier), **Sudah Dibooking** (abu-abu `×`), **Hold Bayar 10 Menit** (amber berikon jam), dan **Dipilih** (putih menyala). Festival & konser lokal memakai kartu kategori simpel dengan stepper jumlah tiket.
+
+- **Checkout & Built-in Payment Gateway (`/checkout/[orderId]`):**
+  - Desain **bento layout dual-theme (Warm Obsidian & Warm Cream)** dengan stepper **`1 Pilih Kursi → 2 Pembayaran → 3 E-Ticket`**, CTA utama **Indigo**, quiet zone QR Code & badge logo resmi bank/e-wallet SVG terkunci putih murni (`#FFFFFF`), serta mendukung **multi-tiket (`quantity: 1–4`)** untuk Lokal/Festival (otomatis menerbitkan `N` kode QR unik saat `PAID`).
+  - **Seat & quota hold 10 menit** (`PENDING_PAYMENT`) dengan timer `MM:SS` dan pelepasan otomatis (*auto-expiry* CTE atomik).
+  - Metode pembayaran dengan **logo resmi SVG** (`frontend/public/images/payments/`): **QRIS Instant**, **BCA VA**, **Mandiri VA**, **BNI VA**, **GoPay**, dan **OVO**.
+  - E-Ticket QR hanya diterbitkan setelah status order menjadi **`PAID`**. Pesanan yang belum dibayar muncul di banner **Menunggu Pembayaran** pada `/my-tickets` untuk dilanjutkan atau dibatalkan.
+
+- **E-Ticket (`/my-tickets`), Dashboard Promotor (`/admin/dashboard`) & Gate Scanner (`/admin/scan`):**
+  - **E-Ticket (`TicketCard.tsx`):** Dimigrasi penuh ke semantic tokens Warm Obsidian & Warm Cream dengan border/shadow tegas di layar low-contrast, header gelap `#1E1D1B` bertinggi seragam (`line-clamp-1`), **tanpa duplikasi data** (hero atas: skala, status, harga, judul 1 baris, genre; body bawah: tier, jadwal, nomor kursi / akses area, lokasi), tombol **Salin Kode** inline langsung di sebelah UUID di bawah QR (juga di modal `Perbesar QR`), istilah seragam Bahasa Indonesia (`TUR DUNIA`, `SUDAH MASUK`, `PINDAI DI GERBANG`, `Status Masuk`), serta quiet zone QR Code dikunci `#FFFFFF` dengan `fgColor="#1E1D1B"`.
+  - **Dashboard Promotor (`/admin/dashboard`):** **Layout Bento 3-kolom *flush* bergaya Monetra** (`0px` ruang kosong) dengan semantic tokens penuh Warm Obsidian & Warm Cream (CTA Indigo `Tambah`/`Tambah Tier`, tab/filter/rail/tooltip/border kartu terpilih Warm Charcoal/Ink, dan Acid Lime khusus micro-highlight pada bar aktif, ring avatar aktif, progress bar tier, & badge kartu pass): rail ikon dual-pill ringkas di kiri (`sticky`), Row 1 rata bawah (`Kapasitas Konser` + KPI 2×2 + grafik batang 12 bulan interaktif `Alur Penjualan & Jadwal` sejajar dengan panel kanan `Akses Cepat Konser` 6 avatar utuh, Kartu Pass Konser gelap bercahaya lime, form inline `+ Tambah Tier` berlabel `Harga (IDR)` & `Kuota`, dan `Aksi Cepat`), Row 2 grid Bento penuh 3-kolom **`Daftar Konser`**, serta modal glossy frosted **`Buat Konser Baru`** (`Tur Dunia` / `Festival` / `Tiket Lokal`).
+  - **Gate Scanner (`/admin/scan`):** Validasi check-in QR gerbang secara atomik (`VALID → USED`) dalam kartu **Bento `rounded-[24px]`** ber-semantic tokens, viewfinder `.keep-dark` dengan sudut Indigo, tombol `Mulai Kamera` (Warm Ink pill) & `Validasi Tiket` (Indigo CTA), serta placeholder input UUID ringkas tanpa terpotong.
+
+---
+
+## Tech Stack
+
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, `framer-motion`, `qrcode.react`, `html5-qrcode`, `lucide-react`
+- **Typography:** `Barlow Condensed` (display/headline), `DM Sans` (body), `JetBrains Mono` (clock, harga, kursi, UUID)
+- **Backend:** Node.js 22, Express, TypeScript, Zod (validasi input), Swagger UI (`swagger-ui-express`)
+- **Database & ORM:** PostgreSQL 16 + Prisma ORM (SQL migrations, `CHECK (remaining_quota >= 0)`, partial unique indexes)
+- **Security & Auth:** `bcrypt`, `jsonwebtoken` (HTTP-Only Cookie `tixflow_token`), RBAC (`PARTICIPANT` vs `PANITIA`), `helmet`, `express-rate-limit`
+- **Infrastructure:** Multi-stage Docker & Docker Compose (`db`, `backend`, `frontend`)
 
 ---
 
@@ -26,22 +70,26 @@ Sistem manajemen *ticketing* event kampus berbasis arsitektur *full-stack* yang 
 
 ```mermaid
 flowchart LR
-    Client["Next.js Frontend (Port 3000)"] -->|"REST API + HTTP-Only JWT Cookie (credentials: include)"| API["Express API + Zod + RBAC (Port 4000)"]
+    Client["Next.js Frontend (Port 3000)"] -->|"REST API + HTTP-Only JWT Cookie"| API["Express API + Zod + RBAC (Port 4000)"]
     API -->|"Prisma $transaction + SELECT ... FOR UPDATE"| DB[("PostgreSQL 16 (Port 5432)")]
     API -->|"/api/docs"| Swagger["Swagger UI (OpenAPI 3.0.3)"]
+    Checkout["Checkout Gateway (/checkout/:id)"] -->|"POST /api/orders -> /pay or /cancel"| API
     Scanner["Panitia QR Scanner (/admin/scan)"] -->|"POST /api/tickets/checkin"| API
 ```
 
 ---
 
-## Database Schema (ERD — 4 Tables)
+## Database Schema (ERD — 5 Tables)
 
 ```mermaid
 erDiagram
     users ||--o{ events : "creates (created_by)"
     users ||--o{ tickets : "owns (user_id)"
+    users ||--o{ orders : "places (user_id)"
     events ||--o{ ticket_tiers : "has (event_id)"
     ticket_tiers ||--o{ tickets : "issues (tier_id)"
+    ticket_tiers ||--o{ orders : "holds (tier_id)"
+    tickets ||--o| orders : "issued_from (ticket_id)"
 
     users {
         uuid id PK
@@ -70,136 +118,151 @@ erDiagram
         int remaining_quota "CHECK (remaining_quota >= 0)"
     }
 
+    orders {
+        uuid id PK
+        string order_code UK "TXF-XXXXXXXX"
+        uuid user_id FK
+        uuid tier_id FK
+        string seat_number "nullable, partial UK while PENDING_PAYMENT"
+        int quantity "default 1 (1-4 non-seated)"
+        int amount
+        int admin_fee
+        int total_amount
+        enum payment_method "QRIS | VA_BCA | VA_MANDIRI | VA_BNI | GOPAY | OVO"
+        string payment_ref
+        enum status "PENDING_PAYMENT | PAID | EXPIRED | CANCELLED"
+        datetime expires_at "10-min seat hold"
+        datetime paid_at
+        uuid ticket_id FK "nullable UK"
+        datetime created_at
+    }
+
     tickets {
         uuid id PK
         string ticket_code UK "UUID v4 QR payload"
         uuid user_id FK
         uuid tier_id FK
+        string seat_number "nullable, partial UK while active"
         enum status "VALID | USED | CANCELLED"
         datetime checked_in_at
         datetime created_at
     }
 ```
 
+### Riwayat Migrasi Prisma (`backend/prisma/migrations/`)
+1. `20261125000000_init` — Skema awal + `CHECK (remaining_quota >= 0)`.
+2. `20261229000000_add_ticket_seat_number` — Kolom `tickets.seat_number` + partial unique index `tickets_tier_seat_active_unique`.
+3. `20261229010000_add_payment_orders` — Tabel `orders`, enum `OrderStatus` & `PaymentMethod`, + partial unique index `orders_tier_seat_pending_unique`.
+4. `20261229020000_add_order_quantity` — Kolom `orders.quantity` (default `1`) + penyesuaian hold/auto-expiry CTE `SUM(quantity)` dan penerbitan multi E-Ticket QR saat `PAID`.
+5. `20261230000000_session_revocation` — Kolom `users.session_version` + trigger PostgreSQL `users_invalidate_sessions` untuk pencabutan sesi otomatis saat perubahan role/password dan logout lintas perangkat.
+6. `20261230010000_order_idempotency_and_tickets` — Kolom `orders.idempotency_key` (`UNIQUE (user_id, idempotency_key)`), relasi 1-ke-banyak `tickets.order_id` (`ON DELETE RESTRICT`), dan backfill aman untuk tiket pertama historis.
+7. `20261230020000_add_midtrans_snap_fields` — Kolom `snap_token`, `snap_redirect_url`, `provider_transaction_id` (partial unique index), `provider_status`, `provider_payment_type`, dan `reconciliation_note` pada `orders`.
+
 ---
 
-## Mekanisme Anti-Overselling & Atomic Check-in
+## Mekanisme Anti-Overselling, Seat-Hold & Atomic Check-in
 
-### 1. Transactional Booking (`POST /api/tickets/book`)
-Saat banyak peserta memesan kategori tiket yang sama pada detik yang sama, pengecekan kuota biasa (`read` lalu `update`) rentan terhadap *race condition* (TOCTOU) sehingga kuota dapat menjadi negatif (*overselling*).
+1. **Unified Lock Order, Idempotency & Partial Unique Index (`POST /api/orders`):**
+   - Seluruh operasi tulis inventaris mengikuti urutan lock seragam **`event → tier → order → ticket`** dengan retry terbatas (`transactionWithRetry`) untuk konflik deadlock/serialisasi (`40P01` / `40001` / `P2034`).
+   - `POST /api/orders` mewajibkan header `Idempotency-Key` (dilindungi `pg_advisory_xact_lock` + unique index `(user_id, idempotency_key)`) serta validasi kursi berbasis inventaris venue (`seatInventory.ts`).
+   - `tickets_tier_seat_active_unique` menjamin satu kursi tidak bisa diterbitkan ke dua tiket aktif (`status <> 'CANCELLED'`), `orders_tier_seat_pending_unique` mencegah hold ganda (`409 Conflict`), dan `CHECK (remaining_quota >= 0)` menjadi jaring pengaman terakhir.
 
-TixFlow mencegah hal tersebut dengan dua lapis proteksi di [ticket.controller.ts](backend/src/controllers/ticket.controller.ts) dan [migration.sql](backend/prisma/migrations/20261125000000_init/migration.sql):
-1. **Pessimistic Row-Level Locking di dalam `prisma.$transaction`:**
-   ```sql
-   SELECT id, remaining_quota
-   FROM ticket_tiers
-   WHERE id = $1::uuid
-   FOR UPDATE
-   ```
-   Baris `ticket_tiers` yang dipilih dikunci hingga transaksi selesai (*commit* atau *rollback*). Request paralel lain mengantre di tingkat database.
-2. **Validasi Kuota + Constraint Database:**
-   - Jika `remaining_quota <= 0`, server melempar `409 Conflict` sehingga transaksi di-*rollback* tanpa mengurangi kuota atau menerbitkan tiket.
-   - Database PostgreSQL juga menegakkan `CONSTRAINT "ticket_tiers_remaining_quota_check" CHECK ("remaining_quota" >= 0)` sebagai jaring pengaman terakhir.
+2. **Atomic Auto-Expiry (`releaseExpiredOrders` & `expireLockedTier` di [orderExpiry.ts](backend/src/utils/orderExpiry.ts)):**
+   - Memproses tiap tier dalam transaksi terpisah dengan urutan lock `event → tier` lalu CTE tunggal berbasis `clock_timestamp()` (`UPDATE orders ... WHERE status = 'PENDING_PAYMENT' AND expires_at <= clock_timestamp() RETURNING quantity` + `SUM(quantity)`) agar request paralel tidak pernah menaikkan `remaining_quota` dua kali.
 
-### 2. Atomic Check-in (`POST /api/tickets/checkin`)
-Untuk mencegah satu QR Code dipindai dua kali secara bersamaan di dua perangkat scanner panitia:
-- Endpoint menjalankan operasi atomik tunggal:
-  ```ts
-  prisma.ticket.updateMany({
-    where: { ticketCode, status: TicketStatus.VALID },
-    data: { status: TicketStatus.USED, checkedInAt },
-  })
-  ```
-- Hanya satu request yang mendapatkan `count === 1` (`200 OK`). Request paralel kedua selalu mendapat `count === 0` dan langsung ditolak dengan `409 Conflict` (`Ticket already used`).
+3. **Atomic Event-Scoped Check-in (`POST /api/tickets/checkin`):**
+   - Mengunci baris event pemilik (`FOR UPDATE OF e`) lalu menjalankan `prisma.ticket.updateMany({ where: { ticketCode, status: 'VALID', tier: { event: { createdBy } } }, data: { status: 'USED', checkedInAt } })`. Satu QR Code hanya lolos scan 1 kali (`200 OK`), scan paralel kedua ditolak (`409 Conflict`), dan tiket milik event panitia lain ditolak `404` tanpa membocorkan status atau data peserta.
 
 ---
 
 ## REST API Contract
 
-Dokumentasi interaktif Swagger UI tersedia di **`http://localhost:4000/api/docs`** (dan OpenAPI JSON di `/api/docs.json`).
+Dokumentasi interaktif Swagger UI tersedia di **`http://localhost:4000/api/docs`** (OpenAPI JSON di `/api/docs.json`).
 
 | Method | Endpoint | Akses | Deskripsi |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Health check backend |
-| `POST` | `/api/auth/register` | Public | Registrasi akun (`PARTICIPANT` default) + set cookie JWT |
-| `POST` | `/api/auth/login` | Public | Login + set HTTP-only JWT cookie (`tixflow_token`) |
+| `POST` | `/api/auth/register` | Public | Registrasi akun (`PARTICIPANT`) + cookie JWT |
+| `POST` | `/api/auth/login` | Public | Login + HTTP-only JWT cookie (`tixflow_token`) |
 | `POST` | `/api/auth/logout` | Public | Hapus cookie sesi |
-| `GET` | `/api/auth/me` | Authenticated | Ambil profil user aktif |
-| `GET` | `/api/events` | Public | Daftar seluruh event & tier tiket |
-| `GET` | `/api/events/:id` | Public | Detail event & sisa kuota tier |
-| `POST` | `/api/events` | `PANITIA` only | Buat event baru |
-| `POST` | `/api/events/:id/tiers` | `PANITIA` only | Tambah kategori tiket pada event |
-| `POST` | `/api/tickets/book` | `PARTICIPANT` only | Booking tiket dengan `FOR UPDATE` row locking |
-| `GET` | `/api/tickets/my` | `PARTICIPANT` only | Daftar tiket milik user beserta `ticketCode` |
-| `POST` | `/api/tickets/checkin` | `PANITIA` only | Validasi QR Code tiket secara atomik |
+| `GET` | `/api/auth/me` | Authenticated | Profil user aktif |
+| `GET` | `/api/events` | Public | Daftar seluruh konser & tier publik (otomatis sweep expired hold) |
+| `GET` | `/api/events/managed` | `PANITIA` only | Daftar konser milik panitia yang login (`Event.createdBy`, difilter di server) |
+| `GET` | `/api/events/:id` | Public | Detail konser & sisa kuota tier |
+| `GET` | `/api/events/:id/seats` | Public | Daftar `bookedSeats` dan `heldSeats` real-time |
+| `POST` | `/api/events` | `PANITIA` only | Buat konser baru (otomatis terikat ke `createdBy` panitia login) |
+| `POST` | `/api/events/:id/tiers` | `PANITIA` owner | Tambah kategori tiket pada event milik sendiri (terkunci setelah reservasi pertama untuk konser duduk, maks 3 tier) |
+| `POST` | `/api/orders` | `PARTICIPANT` only | Buat order `PENDING_PAYMENT` + hold kursi/kuota 10 menit (wajib header `Idempotency-Key`, validasi inventaris kursi, atau `quantity` `1–4` Lokal/Festival) |
+| `GET` | `/api/orders/my` | `PARTICIPANT` only | Daftar pesanan milik user beserta relasi `tickets[]` |
+| `GET` | `/api/orders/:id` | `PARTICIPANT` only | Detail pesanan tunggal |
+| `POST` | `/api/orders/:id/snap-token` | `PARTICIPANT` only | Buat / pakai ulang token **Midtrans Snap** dengan expiry selaras sisa hold 10 menit (tolak `< 20` detik) |
+| `POST` | `/api/orders/:id/sync` | `PARTICIPANT` only | Sinkronisasi fallback server-to-server ke Midtrans Core Status API lewat mesin settlement atomik yang sama dengan webhook |
+| `POST` | `/api/webhooks/midtrans` | Midtrans Server | Webhook notifikasi Midtrans (dipasang sebelum `productionOrigin`, diverifikasi SHA-512 `timingSafeEqual` & `gross_amount`) |
+| `POST` | `/api/orders/:id/pay` | `PARTICIPANT` only | Simulasi konfirmasi pembayaran nonproduksi (`PAYMENT_SIMULATION=true`); default & produksi selalu `503` |
+| `POST` | `/api/orders/:id/cancel` | `PARTICIPANT` only | Batalkan order pending & lepas kursi/kuota |
+| `POST` | `/api/tickets/book` | *Deprecated (`410`)* | Dinonaktifkan permanen (`410 Gone`); seluruh penerbitan tiket wajib melewati `/api/orders` |
+| `GET` | `/api/tickets/my` | `PARTICIPANT` only | Daftar E-Ticket milik user beserta `ticketCode`, `orderId`, & `seatNumber` |
+| `POST` | `/api/tickets/checkin` | `PANITIA` owner | Validasi QR Code tiket secara atomik khusus event milik panitia login (`404` untuk tiket event lain tanpa bocor PII) |
 
 ---
 
-## Cara Menjalankan via Docker Compose
+## Cara Menjalankan
 
-### Prasyarat
-- Docker & Docker Compose v2+
+### Via Docker Compose
+- **Pengembangan Lokal (`docker-compose.dev.yml`):**
+  ```bash
+  docker compose -f docker-compose.dev.yml up -d --build
+  ```
+- **Produksi Hardened (`docker-compose.yml` + `.env.production.example`):**
+  Salin [`.env.production.example`](.env.production.example) menjadi `.env` berisi secret unik & origin HTTPS, lalu jalankan:
+  ```bash
+  docker compose up -d --build
+  ```
+> **Catatan Setup Lokal (Windows + WSL2):** Pada lingkungan pengembangan ini, Docker berjalan di dalam **WSL2 (`Ubuntu-24.04`)** (`db` pada `:5432` & `backend` pada `:4000`), sementara frontend terbaru dijalankan lewat host `npm run dev` pada `:3000`. Jangan jalankan container `tixflow-frontend` bersamaan dengan `next dev` agar port `3000` tidak bentrok.
 
-### Menjalankan Seluruh Stack (`db`, `backend`, `frontend`)
-```bash
-docker compose up --build
-```
-Atau di background:
-```bash
-docker compose up -d --build
-```
+### Deploy Cloud Gratis (Vercel + Render + Neon + Midtrans Sandbox)
+1. **Database — Neon (PostgreSQL 16, Region Singapore):**
+   - Ambil **Direct Connection URL** (tanpa `-pooler`) agar `prisma migrate deploy`, `SELECT ... FOR UPDATE`, dan `pg_advisory_xact_lock` berjalan optimal.
+   - Jalankan migrasi & seed 1 kali dari lokal saat database masih kosong:
+     ```bash
+     DATABASE_URL="<neon-direct-url>" npx prisma migrate deploy
+     NODE_ENV=development ALLOW_DEMO_SEED=true DATABASE_URL="<neon-direct-url>" npm run prisma:seed
+     ```
+2. **Backend — Render (Free Web Service, Region Singapore, Root Directory: `backend`):**
+   - Build Command: `npm ci && npx prisma generate && npm run build`
+   - Start Command: `npx prisma migrate deploy && npm start`
+   - Env vars utama: `NODE_ENV=production`, `DATABASE_URL` (Neon Direct), `JWT_SECRET` (acak >= 32 karakter), `CORS_ORIGIN=https://<domain-vercel>`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1` (aman untuk 1 hop load balancer Render agar direct request tidak bisa spoof `X-Forwarded-For`), `PAYMENT_PROVIDER=midtrans`, `MIDTRANS_IS_PRODUCTION=false`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `PAYMENT_SIMULATION=false`, `ALLOW_DEMO_SEED=false`.
+   - Pasang **Payment Notification URL** di Midtrans Sandbox Dashboard ke `https://<domain-render>/api/webhooks/midtrans`.
+3. **Frontend — Vercel (Hobby, Root Directory: `frontend`):**
+   - Env vars: `NEXT_PUBLIC_API_URL=same-origin` dan `BACKEND_API_URL=https://<domain-render>` (Next.js `rewrites` mem-proxy `/api/:path*` same-origin agar cookie `SameSite=Lax; Secure` & `productionOrigin` berjalan mulus).
 
-> **Catatan Port PostgreSQL:** Secara default `db` memetakan port `5432:5432`. Jika port `5432` sudah dipakai service lain di host Anda, jalankan dengan override port host:
-> ```bash
-> POSTGRES_PORT=5433 docker compose up -d --build
-> ```
-
-Saat container `backend` menyala, entrypoint ([docker-entrypoint.sh](backend/docker-entrypoint.sh)) otomatis menjalankan `npx prisma migrate deploy` dan seed idempoten (`node dist/seed.js`) sebelum menyalakan server Express.
-
-### URL Layanan
-- **Frontend (Next.js App):** http://localhost:3000
+### URL Layanan Lokal
+- **Frontend (Next.js):** http://localhost:3000
 - **Backend API:** http://localhost:4000
 - **Swagger UI:** http://localhost:4000/api/docs
-- **PostgreSQL 16:** `localhost:5432` (atau `$POSTGRES_PORT`)
+- **PostgreSQL 16:** `localhost:5432`
 
-### Akun Demo Hasil Seed Otomatis
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| `PANITIA` | `panitia@tixflow.test` | `Panitia123!` |
-| `PARTICIPANT` | `peserta@tixflow.test` | `Peserta123!` |
+### Akun Demo (Seed Manual Nonproduksi)
+Startup container tidak lagi menjalankan seed secara otomatis. Untuk mengisi data demo pada database nonproduksi yang belum memiliki order, jalankan `ALLOW_DEMO_SEED=true npm run prisma:seed` di `backend/`.
+| Role | Email | Password | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `PANITIA` | `panitia@tixflow.test` | `Panitia123!` | Promotor / Admin (Dashboard & Scan QR) |
+| `PARTICIPANT` | `peserta@tixflow.test` | `Peserta123!` | Akun penonton untuk tes booking, checkout & E-Ticket |
+| `PARTICIPANT` | `audience@tixflow.test` | `Audience123!` | Akun latar belakang pemilik `429` kursi demo ter-booking di 10 stadion World Tour |
 
-### Menghentikan & Menghapus Container
-```bash
-docker compose down -v
-```
+### Catatan Pengembangan
+- **Jangan** jalankan `npm run build` di `frontend/` saat `next dev` sedang berjalan (bisa menimpa `.next/` dan menyebabkan 404 CSS/JS). Gunakan `npm run typecheck` selama pengembangan.
+- Setelah mengubah `tailwind.config.ts`, restart `next dev`.
+- Selalu akses frontend melalui **`http://localhost:3000`** (bukan `127.0.0.1:3000`) agar sesuai dengan `CORS_ORIGIN` backend. Jika Chrome menyimpan cache chunk dev lama dari proyek Next.js lain pada port `3000`, tekan **`Ctrl+Shift+R`**.
+- Detail riwayat perubahan & konteks teknis tersimpan di [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ---
 
-## Bukti Hasil Concurrency Test (Fase 3)
+## Bukti Hasil Concurrency & Flow Test
 
-Skrip [backend/scripts/test-concurrency.ts](backend/scripts/test-concurrency.ts) (`npm run test:concurrency`) mengirim **10 request paralel** `POST /api/tickets/book` ke 1 tier dengan `remaining_quota = 1` pada PostgreSQL 16 aktif, lalu menguji **2 request paralel** `POST /api/tickets/checkin` terhadap tiket yang terbit:
-
+### 1. Tier Booking & Double Check-in ([test-concurrency.ts](backend/scripts/test-concurrency.ts))
 ```text
-> tixflow-backend@1.0.0 test:concurrency
-> tsx scripts/test-concurrency.ts
-
-=== TixFlow Concurrency Test ===
-Server URL: http://127.0.0.1:54458
-Event ID:   da81601e-d30a-4639-b5e1-ba4650d44c07
-Tier ID:    1dd9eb35-b97e-425f-b10c-9ed96ba28a84 (initial remaining_quota = 1)
 Firing 10 parallel POST /api/tickets/book requests...
-
-Request #01 -> HTTP 201 (success)
-Request #02 -> HTTP 409 (error: Ticket quota is sold out)
-Request #03 -> HTTP 409 (error: Ticket quota is sold out)
-Request #04 -> HTTP 409 (error: Ticket quota is sold out)
-Request #05 -> HTTP 409 (error: Ticket quota is sold out)
-Request #06 -> HTTP 409 (error: Ticket quota is sold out)
-Request #07 -> HTTP 409 (error: Ticket quota is sold out)
-Request #08 -> HTTP 409 (error: Ticket quota is sold out)
-Request #09 -> HTTP 409 (error: Ticket quota is sold out)
-Request #10 -> HTTP 409 (error: Ticket quota is sold out)
-
 --- Booking Summary ---
 201 Created:         1
 409 Conflict:        9
@@ -215,3 +278,14 @@ Final ticket status: USED
 
 PASS: Concurrency control (0 overselling, 0 double check-in) verified.
 ```
+
+### 2. Seat-Level Concurrency & Payment Hold E2E (Live PostgreSQL 16)
+- **2 request paralel** ke kursi kosong `A1-01` → **1 × `201 Created`**, **1 × `409 Conflict` (`Kursi A1-01 sudah dipesan orang lain`)**.
+- **Alur Checkout Hold 10 Menit:**
+  - `POST /api/orders` (`V1-01`) → `201 PENDING_PAYMENT`, kuota turun `17 → 16`, kursi muncul di `heldSeats`.
+  - Hold ganda pada `V1-01` → `409 Conflict (sedang dalam proses pembayaran pembeli lain)`.
+  - `POST /api/orders/:id/cancel` → `200 CANCELLED`, kuota kembali `16 → 17`, hilang dari `heldSeats`.
+  - Order ulang + `POST /api/orders/:id/pay` (`QRIS`) → `200 PAID`, E-Ticket `V1-01` masuk `GET /api/tickets/my` & pindah ke `bookedSeats`.
+- **Alur Multi-Tiket Lokal (`quantity: 2` pada *Tulus — Festival Lokal*):**
+  - `POST /api/orders` (`qty: 2`) → `201 Created` (`amount: 500000`, `adminFee: 13000`), kuota turun `119/120 → 117/120`.
+  - `POST /api/orders/:id/cancel` → `200 OK`, kuota kembali utuh `117/120 → 119/120`.
