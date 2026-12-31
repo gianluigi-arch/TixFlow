@@ -1,0 +1,298 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, CameraOff, Keyboard, Loader2, ScanLine } from 'lucide-react';
+
+interface QrScannerPanelProps {
+  onValidateCode: (ticketCode: string) => Promise<void>;
+  isValidating: boolean;
+}
+
+const READER_ELEMENT_ID = 'tixflow-gate-qr-reader';
+
+export function QrScannerPanel({
+  onValidateCode,
+  isValidating,
+}: QrScannerPanelProps) {
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [manualCode, setManualCode] = useState('');
+
+  const scannerRef = useRef<{
+    stop: () => Promise<void>;
+    clear: () => void;
+  } | null>(null);
+  const mountedRef = useRef(true);
+  const startSeqRef = useRef(0);
+  const busyScanRef = useRef(false);
+  const lastScannedRef = useRef<{ code: string; at: number } | null>(null);
+
+  const safeCleanupInstance = useCallback(
+    async (instance: { stop: () => Promise<void>; clear: () => void } | null) => {
+      if (!instance) return;
+      try {
+        await instance.stop();
+      } catch {
+        // Stream may already be stopped
+      }
+      try {
+        instance.clear();
+      } catch {
+        // DOM node may already be cleared
+      }
+    },
+    [],
+  );
+
+  const stopCamera = useCallback(async () => {
+    startSeqRef.current += 1;
+    const instance = scannerRef.current;
+    scannerRef.current = null;
+    if (mountedRef.current) {
+      setCameraActive(false);
+      setCameraStarting(false);
+    }
+    await safeCleanupInstance(instance);
+  }, [safeCleanupInstance]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      startSeqRef.current += 1;
+      const instance = scannerRef.current;
+      scannerRef.current = null;
+      void safeCleanupInstance(instance);
+    };
+  }, [safeCleanupInstance]);
+
+  const startCamera = async () => {
+    if (cameraStarting || cameraActive) return;
+    const seq = ++startSeqRef.current;
+    setCameraError(null);
+    setCameraStarting(true);
+
+    try {
+      const { Html5Qrcode } = await import('html5-qrcode');
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        return;
+      }
+
+      const scanner = new Html5Qrcode(READER_ELEMENT_ID);
+      scannerRef.current = scanner;
+
+      await scanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: { width: 220, height: 220 },
+        },
+        async (decodedText) => {
+          const code = decodedText.trim();
+          if (!code || busyScanRef.current || !mountedRef.current) {
+            return;
+          }
+
+          const now = Date.now();
+          if (
+            lastScannedRef.current &&
+            lastScannedRef.current.code === code &&
+            now - lastScannedRef.current.at < 2500
+          ) {
+            return;
+          }
+
+          busyScanRef.current = true;
+          lastScannedRef.current = { code, at: now };
+          setManualCode(code);
+
+          try {
+            await onValidateCode(code);
+          } finally {
+            window.setTimeout(() => {
+              busyScanRef.current = false;
+            }, 1200);
+          }
+        },
+        () => {
+          // Ignore per-frame decode misses while scanning
+        },
+      );
+
+      // Guard against unmount or stopCamera triggered while scanner.start() was pending
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        scannerRef.current = null;
+        await safeCleanupInstance(scanner);
+        return;
+      }
+
+      setCameraActive(true);
+    } catch (err) {
+      await stopCamera();
+      if (!mountedRef.current) return;
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Kamera tidak dapat diakses. Pastikan izin kamera diberikan atau gunakan input manual.';
+      setCameraError(
+        `Gagal mengaktifkan kamera: ${message}. Anda tetap dapat memvalidasi tiket lewat input UUID manual di bawah.`,
+      );
+    } finally {
+      if (mountedRef.current && seq === startSeqRef.current) {
+        setCameraStarting(false);
+      }
+    }
+  };
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = manualCode.trim();
+    if (!trimmed || isValidating) return;
+    await onValidateCode(trimmed);
+  };
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)]">
+              <ScanLine className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-[0.12em] text-[var(--text-primary)]">
+                Kamera Scan QR
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Arahkan kamera belakang ke QR E-Ticket peserta.
+              </p>
+            </div>
+          </div>
+
+          {!cameraActive ? (
+            <button
+              type="button"
+              onClick={() => void startCamera()}
+              disabled={cameraStarting}
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] px-5 py-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--accent-primary-text)] transition hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 sm:w-auto"
+            >
+              {cameraStarting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Menghubungkan...
+                </>
+              ) : (
+                <>
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                  Mulai Kamera
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void stopCamera()}
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-5 py-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--status-danger-text)] transition hover:opacity-90 sm:w-auto"
+            >
+              <CameraOff className="h-4 w-4" aria-hidden="true" />
+              Hentikan Kamera
+            </button>
+          )}
+        </div>
+
+        {cameraError && (
+          <div
+            role="alert"
+            className="mt-3 rounded-2xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-3 text-xs text-[var(--status-warning-text)]"
+          >
+            {cameraError}
+          </div>
+        )}
+
+        <div className="relative mt-4 flex aspect-square max-h-[300px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#121110] sm:aspect-video sm:max-h-[340px]">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-3 z-10 h-4 w-4 border-l-2 border-t-2 border-[#6366F1]/80"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-3 z-10 h-4 w-4 border-r-2 border-t-2 border-[#6366F1]/80"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 left-3 z-10 h-4 w-4 border-b-2 border-l-2 border-[#6366F1]/80"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 right-3 z-10 h-4 w-4 border-b-2 border-r-2 border-[#6366F1]/80"
+          />
+
+          <div
+            id={READER_ELEMENT_ID}
+            className={`w-full ${cameraActive || cameraStarting ? 'block' : 'hidden'}`}
+          />
+
+          {!cameraActive && !cameraStarting && (
+            <div className="flex flex-col items-center justify-center px-6 text-center text-[#B8B2A8]">
+              <Camera className="mb-2.5 h-8 w-8 text-[#8A837A]" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#F3EEE8]">
+                Kamera Belum Aktif
+              </p>
+              <p className="mt-1 text-xs text-[#8A837A]">
+                Ketuk &ldquo;Mulai Kamera&rdquo; untuk memindai QR peserta.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)]">
+            <Keyboard className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--text-primary)]">
+              Input Manual Kode Tiket (UUID)
+            </h2>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Gunakan jika kamera terhalang atau layar penonton redup.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={(e) => void handleManualSubmit(e)} className="mt-3 flex flex-col gap-2.5 sm:flex-row">
+          <label htmlFor="manual-ticket-code" className="sr-only">
+            Kode Tiket (UUID)
+          </label>
+          <input
+            id="manual-ticket-code"
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Tempel kode UUID tiket..."
+            autoComplete="off"
+            spellCheck={false}
+            required
+            className="min-h-[44px] flex-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 py-2 font-mono text-sm text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
+          />
+          <button
+            type="submit"
+            disabled={isValidating || !manualCode.trim()}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--surface-ink)] px-5 py-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--surface-ink-text)] transition hover:bg-[var(--surface-ink-hover)] disabled:opacity-50"
+          >
+            {isValidating ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Validasi...
+              </>
+            ) : (
+              'Validasi Tiket'
+            )}
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
