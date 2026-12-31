@@ -151,16 +151,6 @@ function LoginForm() {
               Daftar di sini
             </Link>
           </p>
-
-          <div className="mt-5 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 py-3 text-xs text-[var(--text-secondary)]">
-            Petugas scan gerbang Hari-H?{' '}
-            <Link
-              href="/gate"
-              className="font-semibold text-[var(--accent-primary-ink)] underline-offset-4 transition hover:underline"
-            >
-              Masuk pakai Kode Akses &rarr;
-            </Link>
-          </div>
         </div>
       </div>
 

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ApiError, scannerCodesApi } from '@/lib/api';
 import { formatShortDate } from '@/lib/format';
+import { buildGateAppUrl, getGateAppBaseUrl } from '@/lib/gateUrl';
 import type { EventItem, ScannerAccessCodeItem, ScannerSessionItem } from '@/types/api';
 
 interface ScannerCodesPanelProps {
@@ -204,7 +205,11 @@ export function ScannerCodesPanel({
               Kode Akses Scanner Hari-H
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Buat kode sementara untuk petugas gerbang di halaman <span className="font-mono font-bold">/gate</span>. Petugas cukup mengisi Kode + Nama tanpa membuat akun, dan akses hangus otomatis setelah acara selesai.
+              Buat kode sementara untuk petugas gerbang di{' '}
+              <span className="font-mono font-bold">
+                {getGateAppBaseUrl() || 'Web Gate Scanner terpisah'}
+              </span>
+              . Petugas cukup mengisi Kode + Nama tanpa membuat akun, dan akses hangus otomatis setelah acara selesai.
             </p>
           </div>
         </div>
@@ -262,19 +267,23 @@ export function ScannerCodesPanel({
                 {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedCode ? 'Kode Tersalin' : 'Salin Kode'}
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void copyText(
-                    `${window.location.origin}/gate?code=${encodeURIComponent(revealedCode)}`,
-                    'link',
-                  )
-                }
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-xs font-bold text-[var(--text-primary)]"
-              >
-                {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-                {copiedLink ? 'Link Tersalin' : 'Salin Link /gate'}
-              </button>
+              {buildGateAppUrl(revealedCode) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = buildGateAppUrl(revealedCode);
+                    if (url) void copyText(url, 'link');
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-xs font-bold text-[var(--text-primary)]"
+                >
+                  {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                  {copiedLink ? 'Link Tersalin' : 'Salin Link Web Gate'}
+                </button>
+              ) : (
+                <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+                  Set <span className="font-mono">NEXT_PUBLIC_GATE_APP_URL</span> untuk tombol salin link
+                </span>
+              )}
             </div>
           </div>
           <p className="mt-2 text-xs text-[var(--text-secondary)]">
