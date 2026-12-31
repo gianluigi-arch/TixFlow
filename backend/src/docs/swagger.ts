@@ -16,7 +16,9 @@ export const swaggerSpec = {
     { name: 'Health', description: 'Service health check' },
     { name: 'Auth', description: 'Cookie-based JWT authentication and session management' },
     { name: 'Events', description: 'Campus events and ticket tier management' },
-    { name: 'Orders', description: 'Checkout seat-hold orders and built-in simulated payment gateway' },
+    { name: 'Admin', description: 'SUPER_ADMIN organizer management and role-scoped payment reconciliation monitor' },
+    { name: 'Gate Scanner', description: 'Time-limited temporary gate scanner access codes and device sessions' },
+    { name: 'Orders', description: 'Checkout seat-hold orders and Midtrans Snap payment gateway' },
     { name: 'Tickets', description: 'Transactional ticket booking and atomic QR check-in' },
   ],
   components: {
@@ -27,11 +29,17 @@ export const swaggerSpec = {
         name: 'tixflow_token',
         description: 'HTTP-only JWT session cookie issued on /api/auth/register or /api/auth/login',
       },
+      scannerCookieAuth: {
+        type: 'apiKey',
+        in: 'cookie',
+        name: 'tixflow_scanner_token',
+        description: 'HTTP-only opaque device session cookie issued on POST /api/gate/redeem',
+      },
     },
     schemas: {
       Role: {
         type: 'string',
-        enum: ['PARTICIPANT', 'PANITIA'],
+        enum: ['PARTICIPANT', 'PANITIA', 'SUPER_ADMIN'],
       },
       User: {
         type: 'object',
@@ -499,7 +507,7 @@ export const swaggerSpec = {
       },
       post: {
         tags: ['Events'],
-        summary: 'Create a new event (PANITIA only)',
+        summary: 'Create a new event and assign/create its Admin Event atomically (SUPER_ADMIN only)',
         security: [{ cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -981,6 +989,133 @@ export const swaggerSpec = {
           '200': { description: 'Order cancelled and seat released' },
           '409': { description: 'Order cannot be cancelled' },
         },
+      },
+    },
+    '/api/events/{id}/manager': {
+      patch: {
+        tags: ['Events'],
+        summary: 'Reassign event manager (managedBy) to another active PANITIA or new account (SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Event manager updated' }, '403': { description: 'SUPER_ADMIN required' } },
+      },
+    },
+    '/api/admin/organizers': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List all Admin Event (PANITIA) accounts and their assigned events (SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Organizer accounts list' } },
+      },
+    },
+    '/api/admin/organizers/{id}/reset-password': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Reset Admin Event password and revoke all active sessions (SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Password reset and sessions revoked' } },
+      },
+    },
+    '/api/admin/organizers/{id}/revoke-sessions': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Revoke all active JWT sessions for an Admin Event (SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Sessions revoked' } },
+      },
+    },
+    '/api/admin/organizers/{id}/status': {
+      patch: {
+        tags: ['Admin'],
+        summary: 'Activate or suspend an Admin Event account without disrupting active gate scanners (SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Organizer status updated' } },
+      },
+    },
+    '/api/admin/payments': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List paginated payment ledger (SUPER_ADMIN full + platform fees; PANITIA own events net-only)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Paginated payment records' } },
+      },
+    },
+    '/api/admin/payments/summary': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Aggregated payment & channel reconciliation summary (FREE, enum, OTHER)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Aggregated payment summary' } },
+      },
+    },
+    '/api/events/{id}/scanner-codes': {
+      get: {
+        tags: ['Gate Scanner'],
+        summary: 'List hashed scanner access codes (hints) and active device sessions for an event',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Scanner codes and sessions' } },
+      },
+      post: {
+        tags: ['Gate Scanner'],
+        summary: 'Generate a new time-limited TXF-XXXX-XXXX scanner access code (plainCode returned once)',
+        security: [{ cookieAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '201': { description: 'Scanner code created' } },
+      },
+    },
+    '/api/events/{id}/scanner-codes/{codeId}': {
+      patch: {
+        tags: ['Gate Scanner'],
+        summary: 'Extend or update validity window / maxDevices on a non-revoked scanner code',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Scanner code updated' } },
+      },
+    },
+    '/api/events/{id}/scanner-codes/{codeId}/revoke': {
+      post: {
+        tags: ['Gate Scanner'],
+        summary: 'Revoke a scanner access code and cascade-revoke all its active device sessions',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Scanner code and sessions revoked' } },
+      },
+    },
+    '/api/events/{id}/scanner-sessions/{sessionId}/revoke': {
+      post: {
+        tags: ['Gate Scanner'],
+        summary: 'Revoke a single gate staff device session without affecting other staff',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Device session revoked' } },
+      },
+    },
+    '/api/gate/redeem': {
+      post: {
+        tags: ['Gate Scanner'],
+        summary: 'Redeem temporary scanner code + staffName to start a device-scoped scanner session',
+        responses: {
+          '200': { description: 'Scanner session started (tixflow_scanner_token cookie set)' },
+          '401': { description: 'Invalid or revoked code' },
+          '403': { description: 'Code not yet active or expired' },
+          '409': { description: 'maxDevices limit reached' },
+        },
+      },
+    },
+    '/api/gate/session': {
+      get: {
+        tags: ['Gate Scanner'],
+        summary: 'Validate active gate scanner session cookie against DB and time window',
+        security: [{ scannerCookieAuth: [] }],
+        responses: { '200': { description: 'Active scanner session' }, '401': { description: 'Expired or revoked' } },
+      },
+    },
+    '/api/gate/logout': {
+      post: {
+        tags: ['Gate Scanner'],
+        summary: 'Revoke active scanner device session and clear scanner cookie',
+        responses: { '200': { description: 'Scanner session closed' } },
       },
     },
   },
