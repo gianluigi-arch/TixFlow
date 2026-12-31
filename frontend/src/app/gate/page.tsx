@@ -206,6 +206,8 @@ function GateWorkspace() {
                   onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
                   placeholder="TXF-XXXX-XXXX"
                   autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
                   className="h-12 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] pl-10 pr-4 font-mono text-sm font-bold uppercase tracking-widest text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
               </div>
