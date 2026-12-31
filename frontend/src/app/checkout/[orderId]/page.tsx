@@ -741,11 +741,11 @@ export default function CheckoutPage() {
 
           {/* Bento Tile 2: Kanal Pembayaran Midtrans Snap */}
           <section className="rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
                 Kanal Pembayaran Midtrans Snap
               </h2>
-              <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-primary-ink)]">
+              <span className="shrink-0 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-primary-ink)]">
                 SANDBOX GATEWAY
               </span>
             </div>
@@ -799,7 +799,8 @@ export default function CheckoutPage() {
             <div className="mt-3 space-y-2.5 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-4 text-xs leading-relaxed text-[var(--text-secondary)]">
               <p>
                 Pembayaran diproses aman melalui <strong className="text-[var(--text-primary)]">Midtrans Snap Sandbox</strong>.
-                Klik <strong className="text-[var(--text-primary)]">Bayar via Midtrans Snap</strong> di sebelah kanan untuk
+                Klik <strong className="text-[var(--text-primary)]">Bayar via Midtrans Snap</strong> pada panel{' '}
+                <strong className="text-[var(--text-primary)]">Ringkasan Pesanan</strong> untuk
                 memilih QRIS, Virtual Account, GoPay, atau Kartu Kredit sesuai sisa waktu hold 10 menit.
               </p>
               <p>

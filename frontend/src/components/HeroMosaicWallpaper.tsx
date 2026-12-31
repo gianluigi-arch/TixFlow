@@ -115,12 +115,12 @@ export function HeroMosaicWallpaper({
     activeProvince !== 'ALL'
       ? `LIVE 2027 • ${activeProvince.toUpperCase()} • ${events.length} KONSER`
       : activeScope === 'WORLD_TOUR'
-        ? `WORLD TOUR STADIUM SERIES • ${events.length} KONSER`
+        ? `WORLD TOUR SERIES • ${events.length} KONSER`
         : activeScope === 'FESTIVAL'
-          ? `MULTI-STAGE MUSIC FESTIVALS • ${events.length} FESTIVAL`
+          ? `MUSIC FESTIVALS • ${events.length} FESTIVAL`
           : activeScope === 'LOCAL'
-            ? `TUR KONSER LOKAL INDONESIA • ${events.length} KONSER`
-            : `LIVE SEASON 2027 • ${allEvents.length} KONSER & FESTIVAL • 16 PROVINSI`;
+            ? `KONSER LOKAL • ${events.length} KONSER`
+            : `LIVE 2027 • ${allEvents.length} KONSER • 16 PROVINSI`;
 
   const headline =
     activeScope === 'WORLD_TOUR'
@@ -221,7 +221,7 @@ export function HeroMosaicWallpaper({
       ref={containerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className="relative h-[calc(100dvh-7.5rem)] max-h-[700px] min-h-[500px] w-full overflow-hidden"
+      className="relative h-[calc(100dvh-9.5rem)] max-h-[680px] min-h-[450px] w-full overflow-hidden sm:h-[calc(100dvh-7.5rem)] sm:max-h-[700px] sm:min-h-[500px]"
     >
       {/* Layer 1: Gaussian-Feathered LED Pixel Matrix + Interactive Saturation Reveal */}
       <div
@@ -339,14 +339,14 @@ export function HeroMosaicWallpaper({
       />
 
       {/* Layer 4: Crisp Overlaid Typography & Actions */}
-      <div className="relative z-10 flex h-full flex-col items-center justify-between px-5 pb-20 pt-8 text-center sm:px-10 sm:pb-24 sm:pt-10">
+      <div className="relative z-10 flex h-full flex-col items-center justify-center gap-5 px-4 pb-20 pt-4 text-center sm:justify-between sm:gap-0 sm:px-10 sm:pb-24 sm:pt-10">
         {/* Top Eyebrow Pill */}
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-primary)] backdrop-blur-md">
+        <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--text-primary)] backdrop-blur-md sm:px-3.5 sm:text-[10px] sm:tracking-[0.16em]">
           <span
             aria-hidden="true"
-            className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${scopeDotClass}`}
+            className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-300 ${scopeDotClass}`}
           />
-          <span>{eyebrowText}</span>
+          <span className="truncate">{eyebrowText}</span>
         </div>
 
         {/* Center Editorial Headline Block */}
@@ -369,15 +369,15 @@ export function HeroMosaicWallpaper({
             {headline.line2}
           </h1>
 
-          <p className="mx-auto mt-4 max-w-2xl text-xs font-medium leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+          <p className="mx-auto mt-3 max-w-2xl text-xs font-medium leading-relaxed text-[var(--text-secondary)] sm:mt-4 sm:text-[15px]">
             {leadCopy}
           </p>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:mt-6 sm:gap-3">
             <button
               type="button"
               onClick={onExploreGrid}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-[var(--surface-ink)] px-6 text-xs font-bold uppercase tracking-[0.12em] text-[var(--surface-ink-text)] shadow-[var(--shadow-card)] transition hover:scale-[1.03] hover:bg-[var(--surface-ink-hover)]"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--surface-ink)] px-5 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--surface-ink-text)] shadow-[var(--shadow-card)] transition hover:scale-[1.03] hover:bg-[var(--surface-ink-hover)] sm:h-11 sm:px-6 sm:text-xs"
             >
               <span>Jelajahi {events.length} Konser</span>
               <ArrowDown className="h-4 w-4" aria-hidden="true" />
@@ -385,7 +385,7 @@ export function HeroMosaicWallpaper({
             <button
               type="button"
               onClick={onOpenSchedule}
-              className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-xs font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] backdrop-blur-md transition hover:bg-[var(--bg-subtle)]"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] backdrop-blur-md transition hover:bg-[var(--bg-subtle)] sm:h-11 sm:px-5 sm:text-xs"
             >
               <CalendarClock className="h-4 w-4" aria-hidden="true" />
               <span>Jadwal Band &amp; Tur</span>

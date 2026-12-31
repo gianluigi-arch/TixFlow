@@ -23,43 +23,69 @@ export function QrScannerPanel({
     stop: () => Promise<void>;
     clear: () => void;
   } | null>(null);
+  const mountedRef = useRef(true);
+  const startSeqRef = useRef(0);
+  const startingRef = useRef(false);
+  const activeRef = useRef(false);
   const busyScanRef = useRef(false);
   const lastScannedRef = useRef<{ code: string; at: number } | null>(null);
 
+  const safeCleanupInstance = useCallback(
+    async (instance: { stop: () => Promise<void>; clear: () => void } | null) => {
+      if (!instance) return;
+      try {
+        await instance.stop();
+      } catch {
+        // Ignore stop error if stream already ended
+      }
+      try {
+        instance.clear();
+      } catch {
+        // Ignore clear error
+      }
+    },
+    [],
+  );
+
   const stopCamera = useCallback(async () => {
+    startSeqRef.current += 1;
+    startingRef.current = false;
+    activeRef.current = false;
     const instance = scannerRef.current;
     scannerRef.current = null;
-    setCameraActive(false);
-
-    if (!instance) {
-      return;
+    if (mountedRef.current) {
+      setCameraActive(false);
+      setCameraStarting(false);
     }
-
-    try {
-      await instance.stop();
-    } catch {
-      // Ignore stop error if stream already ended
-    }
-
-    try {
-      instance.clear();
-    } catch {
-      // Ignore clear error
-    }
-  }, []);
+    await safeCleanupInstance(instance);
+  }, [safeCleanupInstance]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      void stopCamera();
+      mountedRef.current = false;
+      startingRef.current = false;
+      activeRef.current = false;
+      startSeqRef.current += 1;
+      const instance = scannerRef.current;
+      scannerRef.current = null;
+      void safeCleanupInstance(instance);
     };
-  }, [stopCamera]);
+  }, [safeCleanupInstance]);
 
   const startCamera = async () => {
+    if (startingRef.current || activeRef.current) return;
+    startingRef.current = true;
+    const seq = ++startSeqRef.current;
     setCameraError(null);
     setCameraStarting(true);
 
     try {
       const { Html5Qrcode } = await import('html5-qrcode');
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        return;
+      }
+
       const scanner = new Html5Qrcode(READER_ELEMENT_ID);
       scannerRef.current = scanner;
 
@@ -67,11 +93,17 @@ export function QrScannerPanel({
         { facingMode: 'environment' },
         {
           fps: 10,
-          qrbox: { width: 240, height: 240 },
+          qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+            const side = Math.max(
+              50,
+              Math.min(240, Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.72)),
+            );
+            return { width: side, height: side };
+          },
         },
         async (decodedText) => {
           const code = decodedText.trim();
-          if (!code || busyScanRef.current) {
+          if (!code || busyScanRef.current || !mountedRef.current) {
             return;
           }
 
@@ -101,9 +133,20 @@ export function QrScannerPanel({
         },
       );
 
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        scannerRef.current = null;
+        await safeCleanupInstance(scanner);
+        return;
+      }
+
+      activeRef.current = true;
       setCameraActive(true);
     } catch (err) {
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        return;
+      }
       await stopCamera();
+      if (!mountedRef.current) return;
       const message =
         err instanceof Error
           ? err.message
@@ -112,7 +155,12 @@ export function QrScannerPanel({
         `Gagal mengaktifkan kamera: ${message}. Anda tetap dapat memvalidasi tiket lewat input UUID manual di bawah.`,
       );
     } finally {
-      setCameraStarting(false);
+      if (seq === startSeqRef.current) {
+        startingRef.current = false;
+        if (mountedRef.current) {
+          setCameraStarting(false);
+        }
+      }
     }
   };
 
@@ -147,9 +195,9 @@ export function QrScannerPanel({
           {!cameraActive ? (
             <button
               type="button"
-              onClick={startCamera}
+              onClick={() => void startCamera()}
               disabled={cameraStarting}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--surface-ink)] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--surface-ink-text)] transition hover:bg-[var(--surface-ink-hover)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className="inline-flex min-h-[42px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--surface-ink)] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--surface-ink-text)] transition hover:bg-[var(--surface-ink-hover)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:w-auto"
             >
               {cameraStarting ? (
                 <>
@@ -167,7 +215,7 @@ export function QrScannerPanel({
             <button
               type="button"
               onClick={() => void stopCamera()}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--status-danger-text)] transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className="inline-flex min-h-[42px] w-full shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--status-danger-text)] transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:w-auto"
             >
               <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
               Hentikan Kamera
@@ -184,7 +232,7 @@ export function QrScannerPanel({
           </div>
         )}
 
-        <div className="keep-dark relative mt-4 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#121110]">
+        <div className="keep-dark relative mt-4 flex aspect-square max-h-[300px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#121110] sm:aspect-video sm:max-h-[340px]">
           {/* Subtle HUD scanner corner markers */}
           <span
             aria-hidden="true"
@@ -203,10 +251,10 @@ export function QrScannerPanel({
             className="pointer-events-none absolute bottom-3 right-3 z-10 h-4 w-4 border-b-2 border-r-2 border-[#6366F1]/80"
           />
 
-          <div id={READER_ELEMENT_ID} className="min-h-[260px] w-full" />
+          <div id={READER_ELEMENT_ID} className="w-full" />
           {!cameraActive && !cameraStarting && (
-            <div className="flex flex-col items-center justify-center px-4 py-8 text-center text-[#B8B2A8]">
-              <Camera className="mb-2 h-8 w-8 text-[#8A837A]" aria-hidden="true" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#121110] px-6 text-center text-[#B8B2A8]">
+              <Camera className="mb-2.5 h-8 w-8 text-[#8A837A]" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#F3EEE8]">
                 Kamera Belum Aktif
               </p>

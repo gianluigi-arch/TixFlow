@@ -684,140 +684,123 @@ export default function CatalogPage() {
       <div className="relative z-10 pt-16">
         {/* Mobile/Tablet Fallback Sticky Filter Bar (hidden on lg+ desktop) */}
         <div
+          ref={mobileFilterRef}
           className={`sticky top-16 z-30 transition-all duration-300 lg:hidden ${
-            isScrolled
-              ? 'tix-header-scrolled border-b border-[var(--border-default)] py-2.5 shadow-[0_12px_28px_rgba(0,0,0,0.16)] backdrop-blur-md'
-              : 'bg-transparent py-3.5'
+            isScrolled || searchOpen || Boolean(searchQuery)
+              ? 'tix-header-scrolled border-b border-[var(--border-default)] py-2 shadow-[0_12px_28px_rgba(0,0,0,0.16)] backdrop-blur-md'
+              : 'bg-transparent py-2.5'
           }`}
         >
-          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-8">
-            {/* Left: Scope Pills */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => cycleScope(-1)}
-                title="Skala sebelumnya"
-                className="hidden h-6 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] sm:inline-flex"
-              >
-                L1
-              </button>
-
-              {CONCERT_SCOPES.map((scope) => {
-                const isActive = activeScope === scope.id;
-                return (
-                  <button
-                    key={scope.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveScope(scope.id);
-                      setFocusedIndex(0);
-                    }}
-                    className={`rounded-full px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] transition ${
-                      isActive
-                        ? scope.id === 'LOCAL'
-                          ? 'bg-[var(--status-success-bg)] text-[var(--status-success-text)] ring-1 ring-[var(--status-success-border)]'
-                          : scope.id === 'FESTIVAL'
-                            ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] ring-1 ring-[var(--status-warning-border)]'
-                            : scope.id === 'WORLD_TOUR'
-                              ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-text)]'
-                              : 'bg-[var(--surface-ink)] text-[var(--surface-ink-text)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {scope.label}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => cycleScope(1)}
-                title="Skala berikutnya"
-                className="hidden h-6 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] sm:inline-flex"
-              >
-                R1
-              </button>
-            </div>
-
-            {/* Right: Minimal Icon Controls + Active Chips */}
-            <div ref={mobileFilterRef} className="relative flex items-center gap-2">
-              {/* Active Filter Chips (only appear when user selects a province/month) */}
-              {activeProvince !== 'ALL' && (
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-8">
+            <div className="flex items-center justify-between gap-2">
+              {/* Left: Single-row horizontally scrollable Scope Pills */}
+              <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 sm:gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveProvince('ALL');
-                    setFocusedIndex(0);
-                  }}
-                  title="Hapus filter provinsi"
-                  className="hidden items-center gap-1 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-ink)] transition md:inline-flex"
+                  onClick={() => cycleScope(-1)}
+                  title="Skala sebelumnya"
+                  className="hidden h-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] sm:inline-flex"
                 >
-                  <span>{activeProvince}</span>
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  L1
                 </button>
-              )}
 
-              {activeMonth !== 'ALL' && (
+                {CONCERT_SCOPES.map((scope) => {
+                  const isActive = activeScope === scope.id;
+                  return (
+                    <button
+                      key={scope.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveScope(scope.id);
+                        setFocusedIndex(0);
+                      }}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] transition sm:px-3.5 sm:text-[11px] sm:tracking-[0.12em] ${
+                        isActive
+                          ? scope.id === 'LOCAL'
+                            ? 'bg-[var(--status-success-bg)] text-[var(--status-success-text)] ring-1 ring-[var(--status-success-border)]'
+                            : scope.id === 'FESTIVAL'
+                              ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] ring-1 ring-[var(--status-warning-border)]'
+                              : scope.id === 'WORLD_TOUR'
+                                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-text)]'
+                                : 'bg-[var(--surface-ink)] text-[var(--surface-ink-text)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {scope.label}
+                    </button>
+                  );
+                })}
+
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveMonth('ALL');
-                    setFocusedIndex(0);
-                  }}
-                  title="Hapus filter bulan"
-                  className="hidden items-center gap-1 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-ink)] transition md:inline-flex"
+                  onClick={() => cycleScope(1)}
+                  title="Skala berikutnya"
+                  className="hidden h-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] sm:inline-flex"
                 >
-                  <span>{formatMonthLabel(activeMonth)}</span>
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  R1
                 </button>
-              )}
+              </div>
 
-              {/* Search Toggle / Expandable Input */}
-              {searchOpen || searchQuery ? (
-                <div className="flex h-9 items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 backdrop-blur-md">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                  <label htmlFor="band-search" className="sr-only">
-                    Cari band, artis, atau kota konser
-                  </label>
-                  <input
-                    ref={searchInputRef}
-                    id="band-search"
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setFocusedIndex(0);
-                    }}
-                    placeholder="BTS, Oasis, Sampoerna Fest, Hindia..."
-                    className="ml-2 w-36 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:w-52"
-                  />
+              {/* Right: Compact Icon Controls (never squeezes scope pills) */}
+              <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+                {activeProvince !== 'ALL' && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSearchQuery('');
-                      setSearchOpen(false);
+                      setActiveProvince('ALL');
                       setFocusedIndex(0);
                     }}
-                    aria-label="Tutup pencarian"
-                    className="ml-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+                    title="Hapus filter provinsi"
+                    className="hidden items-center gap-1 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-ink)] transition md:inline-flex"
                   >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{activeProvince}</span>
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
-                </div>
-              ) : (
+                )}
+
+                {activeMonth !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMonth('ALL');
+                      setFocusedIndex(0);
+                    }}
+                    title="Hapus filter bulan"
+                    className="hidden items-center gap-1 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-ink)] transition md:inline-flex"
+                  >
+                    <span>{formatMonthLabel(activeMonth)}</span>
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+
+                {/* Search Toggle Button (opens dedicated full-width search row below) */}
                 <button
                   type="button"
                   onClick={() => {
                     setOpenPopover(null);
-                    setSearchOpen(true);
+                    if (searchOpen || searchQuery) {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                      setFocusedIndex(0);
+                    } else {
+                      setSearchOpen(true);
+                    }
                   }}
                   aria-label="Cari band atau artis"
+                  aria-expanded={searchOpen || Boolean(searchQuery)}
                   title="Cari Band / Artis"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] backdrop-blur-md transition hover:bg-[var(--bg-subtle-hover)]"
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition ${
+                    searchOpen || searchQuery
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-primary-text)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)]'
+                  }`}
                 >
-                  <Search className="h-4 w-4" aria-hidden="true" />
+                  {searchOpen || searchQuery ? (
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Search className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </button>
-              )}
 
               {/* Province Icon Popover */}
               <div className="relative">
@@ -1012,6 +995,42 @@ export default function CatalogPage() {
                 <CalendarClock className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+            </div>
+
+            {/* Dedicated Full-Width Mobile Search Row (prevents crushing category pills) */}
+            {(searchOpen || searchQuery) && (
+              <div className="mt-2 flex h-10 w-full items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 backdrop-blur-md">
+                <Search className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                <label htmlFor="band-search" className="sr-only">
+                  Cari band, artis, atau kota konser
+                </label>
+                <input
+                  ref={searchInputRef}
+                  id="band-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setFocusedIndex(0);
+                  }}
+                  placeholder="Cari band, artis, festival, atau kota..."
+                  className="ml-2.5 min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setFocusedIndex(0);
+                    }}
+                    aria-label="Hapus kata kunci"
+                    className="ml-1.5 text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1138,7 +1157,7 @@ export default function CatalogPage() {
               <section
                 ref={gridSectionRef}
                 aria-label="Daftar konser"
-                className="relative left-1/2 z-20 min-h-[calc(100dvh-4rem)] w-screen -translate-x-1/2 scroll-mt-16 bg-[var(--bg-canvas)] pb-24 pt-6 transition-colors duration-300"
+                className="relative left-1/2 z-20 min-h-[calc(100dvh-4rem)] w-screen -translate-x-1/2 scroll-mt-32 bg-[var(--bg-canvas)] pb-24 pt-6 transition-colors duration-300 lg:scroll-mt-16"
               >
                 {/* Feathered progressive blur mist lip (no boxed edge or handle) */}
                 <div
@@ -1222,8 +1241,8 @@ export default function CatalogPage() {
                                 ? 'z-10 -translate-y-2 scale-[1.045] opacity-100 brightness-105 shadow-[0_24px_45px_rgba(28,25,23,0.28)]'
                                 : 'z-10 -translate-y-2 scale-[1.045] opacity-100 brightness-105 shadow-[0_24px_55px_rgba(0,0,0,0.9)]'
                               : isLight
-                                ? 'opacity-90 brightness-95 hover:opacity-100 hover:brightness-100'
-                                : 'opacity-55 brightness-75 hover:opacity-100 hover:brightness-100'
+                                ? 'opacity-100 md:opacity-90 md:brightness-95 hover:opacity-100 hover:brightness-100'
+                                : 'opacity-95 brightness-95 md:opacity-55 md:brightness-75 hover:opacity-100 hover:brightness-100'
                           }`}
                         >
                           <img
@@ -1235,19 +1254,19 @@ export default function CatalogPage() {
                               isFocused ? 'scale-105' : 'scale-100'
                             }`}
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#121110]/95 via-[#121110]/30 to-transparent" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#121110]/95 via-[#121110]/35 to-transparent" />
 
                           {/* Guest Star Count Pill (Festivals only) */}
                           {visuals.lineup && visuals.lineup.length > 0 && (
-                            <span className="absolute left-3 top-3 rounded-full bg-[#121110]/80 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-amber-200 backdrop-blur-sm">
+                            <span className="absolute left-2.5 top-2.5 rounded-full bg-[#121110]/80 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-amber-200 backdrop-blur-sm sm:left-3 sm:top-3 sm:px-2.5 sm:tracking-[0.12em]">
                               {visuals.lineup.length} GUEST STARS
                             </span>
                           )}
 
                           {/* Poster Overlay */}
-                          <div className="absolute inset-x-0 bottom-0 p-3.5 sm:p-4">
+                          <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-4">
                             <span
-                              className={`text-[9px] font-semibold uppercase tracking-[0.16em] ${
+                              className={`text-[9px] font-semibold uppercase tracking-[0.14em] sm:tracking-[0.16em] ${
                                 visuals.scope === 'WORLD_TOUR'
                                   ? 'text-indigo-300'
                                   : visuals.scope === 'FESTIVAL'
@@ -1257,13 +1276,17 @@ export default function CatalogPage() {
                             >
                               {visuals.tag}
                             </span>
-                            <p className="mt-1 line-clamp-2 font-display text-xl font-bold leading-none tracking-wide text-white sm:text-2xl">
+                            <p className="mt-0.5 line-clamp-2 font-display text-lg font-bold leading-none tracking-wide text-white sm:mt-1 sm:text-2xl">
                               {visuals.artist}
                             </p>
-                            <p className="mt-1.5 truncate text-[11px] font-medium tabular-nums text-stone-300">
+                            <p className="mt-1 truncate text-[10px] font-medium tabular-nums text-stone-300 sm:text-[11px]">
                               {formatShortDate(event.eventDate)}
-                              {lowestPrice !== null ? ` • ${formatCurrency(lowestPrice)}` : ''}
                             </p>
+                            {lowestPrice !== null && (
+                              <p className="mt-0.5 font-mono text-[11px] font-bold leading-tight tabular-nums text-white sm:text-xs">
+                                {formatCurrency(lowestPrice)}
+                              </p>
+                            )}
                           </div>
 
                           {/* Quota Status Dot */}
@@ -1292,9 +1315,9 @@ export default function CatalogPage() {
                         </button>
 
                         {/* Province Label Underneath Every Card */}
-                        <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+                        <div className="mt-2 flex items-center justify-between gap-2 px-0.5 sm:mt-2.5">
                           <span
-                            className={`truncate text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors ${
+                            className={`min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.1em] transition-colors sm:tracking-[0.14em] ${
                               isFocused
                                 ? 'text-[var(--text-primary)]'
                                 : 'text-[var(--text-muted)]'
@@ -1356,14 +1379,14 @@ export default function CatalogPage() {
         </div>
       </div>
 
-      {/* Fixed Bottom Console Control Legend */}
+      {/* Fixed Bottom Console Control Legend (compact 1-row bar on mobile, full keyboard dock on md+) */}
       {!isLoading && !error && filteredEvents.length > 0 && (
-        <div className="tix-header-scrolled fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-default)] py-2.5 pl-14 pr-4 text-[var(--text-secondary)] backdrop-blur-md transition-colors duration-300 sm:pr-8">
-          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-[0.14em]">
+        <div className="tix-header-scrolled fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-default)] px-4 py-2 text-[var(--text-secondary)] backdrop-blur-md transition-colors duration-300 sm:px-8 sm:py-2.5">
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em]">
             <button
               type="button"
               onClick={isScrolled ? scrollToTopHero : scrollToAllCards}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-primary)] transition hover:bg-[var(--surface-ink)] hover:text-[var(--surface-ink-text)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-primary)] transition hover:bg-[var(--surface-ink)] hover:text-[var(--surface-ink-text)]"
             >
               {isScrolled ? (
                 <>
@@ -1378,46 +1401,48 @@ export default function CatalogPage() {
               )}
             </button>
 
-            <div className="flex flex-wrap items-center gap-4 sm:gap-5">
+            <div className="flex items-center gap-4 sm:gap-5">
               <div className="flex items-center gap-2.5">
                 <span className="font-mono tabular-nums text-[var(--text-muted)]">
                   {focusedIndex + 1} / {filteredEvents.length} KONSER
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  focusSourceRef.current = 'keyboard';
-                  setFocusedIndex((prev) => (prev + 1) % filteredEvents.length);
-                }}
-                className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-              >
-                <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
-                  ←/→
-                </span>
-                NAVIGATE
-              </button>
-              <button
-                type="button"
-                onClick={openOverview}
-                className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-              >
-                <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
-                  ENTER
-                </span>
-                DETAILS
-              </button>
-              <button
-                type="button"
-                onClick={openSplit}
-                className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-              >
-                <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
-                  B
-                </span>
-                PILIH TIKET
-              </button>
+              <div className="hidden items-center gap-4 md:flex">
+                <button
+                  type="button"
+                  onClick={() => {
+                    focusSourceRef.current = 'keyboard';
+                    setFocusedIndex((prev) => (prev + 1) % filteredEvents.length);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                >
+                  <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
+                    ←/→
+                  </span>
+                  NAVIGATE
+                </button>
+                <button
+                  type="button"
+                  onClick={openOverview}
+                  className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                >
+                  <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
+                    ENTER
+                  </span>
+                  DETAILS
+                </button>
+                <button
+                  type="button"
+                  onClick={openSplit}
+                  className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                >
+                  <span className="inline-flex h-5 items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-elevated)] px-1.5 font-mono text-[9px] font-medium text-[var(--text-primary)]">
+                    B
+                  </span>
+                  PILIH TIKET
+                </button>
+              </div>
             </div>
           </div>
         </div>

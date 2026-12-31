@@ -155,6 +155,7 @@ export default function AdminDashboardPage() {
   const [monthFilterKey, setMonthFilterKey] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [quickOffset, setQuickOffset] = useState(0);
+  const [showAllDirectoryMobile, setShowAllDirectoryMobile] = useState(false);
 
   // Feedback banner
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -857,96 +858,96 @@ export default function AdminDashboardPage() {
                 </div>
 
                 {/* Right 2x2 KPI Grid */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-7">
-                  <div className={`flex flex-col justify-between p-5 ${cardCls}`}>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)]">
-                          <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:col-span-7">
+                  <div className={`flex flex-col justify-between p-3.5 sm:p-5 ${cardCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--text-primary)] sm:gap-2.5 sm:text-xs">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)] sm:h-8 sm:w-8">
+                          <LayoutGrid className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                         </span>
                         Total Konser
                       </span>
-                      <span className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
-                        {analytics.provinceCount} Provinsi
+                      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[9px] font-bold text-[var(--text-secondary)] sm:px-2.5 sm:text-[10px]">
+                        {analytics.provinceCount} Prov
                       </span>
                     </div>
-                    <div className="mt-5 flex items-baseline justify-between gap-2">
-                      <p className="font-display text-4xl font-extrabold tabular-nums text-[var(--text-primary)]">
+                    <div className="mt-4 flex items-baseline justify-between gap-1.5 sm:mt-5">
+                      <p className="font-display text-3xl font-extrabold tabular-nums text-[var(--text-primary)] sm:text-4xl">
                         {analytics.totalEvents}
                       </p>
-                      <span className="text-[11px] font-semibold text-[var(--status-success-text)]">
+                      <span className="text-[10px] font-semibold text-[var(--status-success-text)] sm:text-[11px]">
                         Aktif ↗
                       </span>
                     </div>
                   </div>
 
-                  <div className={`flex flex-col justify-between p-5 ${cardCls}`}>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)]">
-                          <Ticket className="h-4 w-4" aria-hidden="true" />
+                  <div className={`flex flex-col justify-between p-3.5 sm:p-5 ${cardCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--text-primary)] sm:gap-2.5 sm:text-xs">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)] sm:h-8 sm:w-8">
+                          <Ticket className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                         </span>
-                        Kategori Tiket
+                        Kategori
                       </span>
-                      <span className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
-                        Terdaftar
+                      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[9px] font-bold text-[var(--text-secondary)] sm:px-2.5 sm:text-[10px]">
+                        Aktif
                       </span>
                     </div>
-                    <div className="mt-5 flex items-baseline justify-between gap-2">
-                      <p className="font-display text-4xl font-extrabold tabular-nums text-[var(--text-primary)]">
+                    <div className="mt-4 flex items-baseline justify-between gap-1.5 sm:mt-5">
+                      <p className="font-display text-3xl font-extrabold tabular-nums text-[var(--text-primary)] sm:text-4xl">
                         {analytics.totalTiers}
                       </p>
-                      <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      <span className="text-[10px] font-semibold text-[var(--text-secondary)] sm:text-[11px]">
                         ~
                         {(analytics.totalEvents > 0
                           ? analytics.totalTiers / analytics.totalEvents
                           : 0
-                        ).toFixed(1)}{' '}
-                        / event
+                        ).toFixed(1)}
+                        /evt
                       </span>
                     </div>
                   </div>
 
-                  <div className={`flex flex-col justify-between p-5 ${cardCls}`}>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]">
-                          <TrendingUp className="h-4 w-4" aria-hidden="true" />
+                  <div className={`flex flex-col justify-between p-3.5 sm:p-5 ${cardCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--text-primary)] sm:gap-2.5 sm:text-xs">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] sm:h-8 sm:w-8">
+                          <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                         </span>
-                        Tiket Terjual
+                        Terjual
                       </span>
-                      <span className="rounded-full bg-[var(--status-success-bg)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[var(--status-success-text)]">
+                      <span className="rounded-full bg-[var(--status-success-bg)] px-2 py-0.5 font-mono text-[9px] font-bold text-[var(--status-success-text)] sm:px-2.5 sm:text-[10px]">
                         {analytics.soldPct}% ↗
                       </span>
                     </div>
-                    <div className="mt-5 flex items-baseline justify-between gap-2">
-                      <p className="font-display text-4xl font-extrabold tabular-nums text-[var(--text-primary)]">
+                    <div className="mt-4 flex items-baseline justify-between gap-1.5 sm:mt-5">
+                      <p className="font-display text-3xl font-extrabold tabular-nums text-[var(--text-primary)] sm:text-4xl">
                         {analytics.totalSold.toLocaleString('id-ID')}
                       </p>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      <span className="font-mono text-[10px] text-[var(--text-muted)] sm:text-[11px]">
                         {formatCompactIdr(analytics.totalRevenue)}
                       </span>
                     </div>
                   </div>
 
-                  <div className={`flex flex-col justify-between p-5 ${cardCls}`}>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--status-success-bg)] text-[var(--status-success-text)]">
-                          <Users className="h-4 w-4" aria-hidden="true" />
+                  <div className={`flex flex-col justify-between p-3.5 sm:p-5 ${cardCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--text-primary)] sm:gap-2.5 sm:text-xs">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--status-success-bg)] text-[var(--status-success-text)] sm:h-8 sm:w-8">
+                          <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                         </span>
-                        Kuota Tersisa
+                        Tersisa
                       </span>
-                      <span className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[var(--text-primary)]">
-                        {analytics.remainingPct}% sisa
+                      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[9px] font-bold text-[var(--text-primary)] sm:px-2.5 sm:text-[10px]">
+                        {analytics.remainingPct}%
                       </span>
                     </div>
-                    <div className="mt-5 flex items-baseline justify-between gap-2">
-                      <p className="font-display text-4xl font-extrabold tabular-nums text-[var(--text-primary)]">
+                    <div className="mt-4 flex items-baseline justify-between gap-1.5 sm:mt-5">
+                      <p className="font-display text-3xl font-extrabold tabular-nums text-[var(--text-primary)] sm:text-4xl">
                         {analytics.remainingQuota.toLocaleString('id-ID')}
                       </p>
-                      <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                        tersedia
+                      <span className="text-[10px] font-semibold text-[var(--text-secondary)] sm:text-[11px]">
+                        sisa
                       </span>
                     </div>
                   </div>
@@ -1047,7 +1048,7 @@ export default function AdminDashboardPage() {
                     <span>0</span>
                   </div>
 
-                  <div className="grid flex-1 grid-cols-12 items-end gap-1.5 sm:gap-2.5">
+                  <div className="grid flex-1 grid-cols-12 items-end gap-1 sm:gap-2.5">
                     {chartData.buckets.map((bucket) => {
                       const val = bucket[chartMetric];
                       const isActive = bucket.index === highlightedMonthIdx;
@@ -1055,6 +1056,18 @@ export default function AdminDashboardPage() {
                         val > 0
                           ? Math.max(20, Math.round((val / chartData.maxValue) * 164))
                           : 8;
+                      const tooltipAlignCls =
+                        bucket.index <= 1
+                          ? 'left-0 translate-x-0'
+                          : bucket.index >= 10
+                            ? 'right-0 left-auto translate-x-0'
+                            : 'left-1/2 -translate-x-1/2';
+                      const caretAlignCls =
+                        bucket.index <= 1
+                          ? 'left-2.5 translate-x-0'
+                          : bucket.index >= 10
+                            ? 'right-2.5 left-auto translate-x-0'
+                            : 'left-1/2 -translate-x-1/2';
 
                       return (
                         <button
@@ -1089,11 +1102,13 @@ export default function AdminDashboardPage() {
                               }`}
                             >
                               {isActive && (
-                                <div className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--surface-ink)] px-2.5 py-1 font-mono text-[10px] font-bold text-[var(--surface-ink-text)] shadow-md">
+                                <div
+                                  className={`pointer-events-none absolute bottom-full z-20 mb-2.5 whitespace-nowrap rounded-full bg-[var(--surface-ink)] px-2.5 py-1 font-mono text-[10px] font-bold text-[var(--surface-ink-text)] shadow-md ${tooltipAlignCls}`}
+                                >
                                   {activeTooltipText}
                                   <span
                                     aria-hidden="true"
-                                    className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--surface-ink)]"
+                                    className={`absolute -bottom-1 h-2 w-2 rotate-45 bg-[var(--surface-ink)] ${caretAlignCls}`}
                                   />
                                 </div>
                               )}
@@ -1101,7 +1116,7 @@ export default function AdminDashboardPage() {
                           </div>
 
                           <span
-                            className={`text-[10px] font-semibold transition ${
+                            className={`text-[9px] font-semibold transition sm:text-[10px] ${
                               isActive
                                 ? 'text-[var(--text-primary)]'
                                 : 'text-[var(--text-muted)]'
@@ -1531,18 +1546,19 @@ export default function AdminDashboardPage() {
               />
             ) : (
               <div className="relative">
-                <div className="hud-scroll grid max-h-[360px] grid-cols-1 gap-3 overflow-y-auto pb-6 pr-1 md:grid-cols-2 xl:grid-cols-3">
-                  {filteredEvents.map((ev) => {
+                <div className="hud-scroll grid grid-cols-1 gap-3 md:grid-cols-2 lg:max-h-[360px] lg:overflow-y-auto lg:pb-6 lg:pr-1 xl:grid-cols-3">
+                  {filteredEvents.map((ev, idx) => {
                     const vis = getEventVisuals(ev.title);
                     const st = getEventQuotaStats(ev);
                     const isSelected = ev.id === selectedEvent?.id;
+                    const hideOnMobileCollapse = !showAllDirectoryMobile && idx >= 6;
 
                     return (
                       <button
                         key={ev.id}
                         type="button"
                         onClick={() => setSelectedEventId(ev.id)}
-                        className={`flex flex-col justify-between gap-3 rounded-[20px] border p-4 text-left transition hover:-translate-y-0.5 ${
+                        className={`${hideOnMobileCollapse ? 'hidden lg:flex' : 'flex'} flex-col justify-between gap-3 rounded-[20px] border p-4 text-left transition hover:-translate-y-0.5 ${
                           isSelected
                             ? 'border-[var(--surface-ink)] bg-[var(--bg-subtle)] ring-1 ring-[var(--surface-ink)]'
                             : 'border-[var(--border-default)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]'
@@ -1609,9 +1625,22 @@ export default function AdminDashboardPage() {
                     );
                   })}
                 </div>
+                {filteredEvents.length > 6 && (
+                  <div className="mt-4 flex justify-center lg:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllDirectoryMobile((prev) => !prev)}
+                      className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle)]"
+                    >
+                      {showAllDirectoryMobile
+                        ? 'Ringkas Daftar'
+                        : `Tampilkan Semua (${filteredEvents.length} Konser)`}
+                    </button>
+                  </div>
+                )}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-8 lg:block"
                   style={{
                     background:
                       'linear-gradient(to top, var(--bg-surface), transparent)',

@@ -567,7 +567,7 @@ export function CinematicEventDetail({
           <div
             role="tablist"
             aria-label="Navigasi detail konser"
-            className="inline-flex flex-wrap items-center gap-1 justify-self-center rounded-full bg-[var(--bg-subtle)] p-1.5 ring-1 ring-[var(--border-default)] backdrop-blur-md"
+            className="no-scrollbar inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto justify-self-center rounded-full bg-[var(--bg-subtle)] p-1.5 ring-1 ring-[var(--border-default)] backdrop-blur-md"
           >
             {SUB_TABS.map((tab) => {
               const isActive = currentTab === tab.id;
@@ -686,28 +686,26 @@ export function CinematicEventDetail({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 md:col-span-4 md:grid-cols-1">
-                <div className="relative overflow-hidden rounded-[24px] bg-[var(--bg-elevated)] p-4 ring-1 ring-[var(--border-default)]">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:col-span-4 md:grid-cols-1">
+                <div className="relative overflow-hidden rounded-[22px] bg-[var(--bg-elevated)] p-3.5 ring-1 ring-[var(--border-default)] sm:rounded-[24px] sm:p-4">
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-emerald-500/20 blur-2xl"
                   />
-                  <div className="relative flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Kuota Tersedia
-                      </p>
-                      <p className="mt-1 font-display text-3xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
-                        {remainingQuota}{' '}
-                        <span className="font-mono text-xs font-medium text-[var(--text-muted)]">
-                          / {totalQuota}
-                        </span>
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[var(--status-success-text)]">
-                      {overallQuotaPct}% tersisa
+                  <div className="relative flex items-center justify-between gap-1.5">
+                    <p className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                      Kuota Tersedia
+                    </p>
+                    <span className="shrink-0 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 font-mono text-[9px] font-bold text-[var(--status-success-text)] sm:px-2.5 sm:text-[10px]">
+                      {overallQuotaPct}%<span className="hidden sm:inline"> tersisa</span>
                     </span>
                   </div>
+                  <p className="relative mt-1.5 whitespace-nowrap font-display text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)] sm:text-3xl">
+                    {remainingQuota}{' '}
+                    <span className="font-mono text-[11px] font-medium text-[var(--text-muted)] sm:text-xs">
+                      / {totalQuota}
+                    </span>
+                  </p>
                   <p className="relative mt-2 text-[10px] text-[var(--text-muted)]">
                     Sisa kuota • {soldCount} terjual
                   </p>
@@ -719,25 +717,23 @@ export function CinematicEventDetail({
                   </div>
                 </div>
 
-                <div className="relative overflow-hidden rounded-[24px] bg-[var(--bg-elevated)] p-4 ring-1 ring-[var(--border-default)]">
+                <div className="relative overflow-hidden rounded-[22px] bg-[var(--bg-elevated)] p-3.5 ring-1 ring-[var(--border-default)] sm:rounded-[24px] sm:p-4">
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-indigo-500/20 blur-2xl"
                   />
-                  <div className="relative flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Mulai Dari
-                      </p>
-                      <p className="mt-1 truncate font-display text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)] sm:text-3xl">
-                        {lowestPrice !== null ? formatCurrency(lowestPrice) : 'Segera'}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-primary-ink)]">
+                  <div className="relative flex items-center justify-between gap-1.5">
+                    <p className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                      Mulai Dari
+                    </p>
+                    <span className="shrink-0 rounded-full bg-[var(--accent-primary-subtle)] px-2 py-0.5 text-[9px] font-bold text-[var(--accent-primary-ink)] sm:px-2.5 sm:text-[10px]">
                       {event.ticketTiers.length} Pilihan
                     </span>
                   </div>
-                  <p className="relative mt-2.5 truncate text-[11px] text-[var(--text-muted)]">
+                  <p className="relative mt-1.5 whitespace-nowrap font-display text-[22px] font-bold leading-none tabular-nums text-[var(--text-primary)] sm:text-2xl lg:text-3xl">
+                    {lowestPrice !== null ? formatCurrency(lowestPrice) : 'Segera'}
+                  </p>
+                  <p className="relative mt-2.5 truncate text-[10px] text-[var(--text-muted)] sm:text-[11px]">
                     {organizerName}
                   </p>
                 </div>

@@ -156,11 +156,11 @@ export function StadiumSeatingMap({
   return (
     <div className="keep-dark overflow-hidden rounded-[26px] bg-[#10141F] text-white shadow-[0_20px_55px_rgba(0,0,0,0.4)] ring-1 ring-white/[0.06]">
       {/* Top Venue Map Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141926]/80 px-5 py-3.5 sm:px-6">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.85)]" />
-            <p className="truncate text-[10px] font-bold uppercase tracking-[0.18em] text-blue-300">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141926]/80 px-4 py-3.5 sm:px-6">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-2 sm:items-center">
+            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.85)] sm:mt-0" />
+            <p className="text-[10px] font-bold uppercase leading-snug tracking-[0.14em] text-blue-300 sm:tracking-[0.18em]">
               {layout.venueType === 'SYMPHONY_HALL'
                 ? 'HALL SEATING PLAN'
                 : layout.venueType === 'GBK_OVAL'
@@ -221,9 +221,14 @@ export function StadiumSeatingMap({
             Denah Stadion
           </button>
         ) : (
-          <span className="hidden rounded-full bg-white/[0.05] px-3 py-1 text-[10px] font-medium text-slate-400 sm:inline">
-            Klik blok untuk pilih kursi
-          </span>
+          <>
+            <span className="rounded-full bg-white/[0.06] px-3 py-1 text-[10px] font-medium text-slate-300 sm:hidden">
+              Geser denah &amp; ketuk blok
+            </span>
+            <span className="hidden rounded-full bg-white/[0.05] px-3 py-1 text-[10px] font-medium text-slate-400 sm:inline">
+              Klik blok untuk pilih kursi
+            </span>
+          </>
         )}
       </div>
 
@@ -240,11 +245,12 @@ export function StadiumSeatingMap({
               transition={{ duration: 0.22 }}
               className="relative px-2 py-3 sm:px-4 sm:py-4"
             >
+              <div className="hud-scroll overflow-x-auto pb-2 sm:overflow-visible sm:pb-0">
               <svg
                 viewBox={layout.viewBox}
                 role="img"
                 aria-label={`Denah tempat duduk ${layout.venueName}`}
-                className="mx-auto block h-auto w-full max-w-[780px] select-none"
+                className="mx-auto block h-auto min-w-[600px] w-full max-w-[780px] select-none sm:min-w-0"
               >
                 <defs>
                   <radialGradient id="stadiumAmbient" cx="50%" cy="46%" r="54%">
@@ -940,6 +946,7 @@ export function StadiumSeatingMap({
                   );
                 })}
               </svg>
+              </div>
 
               {/* Floating Hover / Hint HUD Bar inside Map */}
               <div className="mt-2.5 flex min-h-[42px] flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#141926] px-4 py-2 text-[11px] ring-1 ring-white/[0.06]">
@@ -971,9 +978,14 @@ export function StadiumSeatingMap({
                     </div>
                   </>
                 ) : (
-                  <p className="text-slate-400">
-                    Arahkan kursor ke blok stadion untuk cek sisa kursi, lalu klik blok untuk memilih nomor kursi satuan.
-                  </p>
+                  <>
+                    <p className="text-slate-300 sm:hidden">
+                      Geser denah ke samping lalu ketuk blok stadion untuk memilih nomor kursi satuan.
+                    </p>
+                    <p className="hidden text-slate-400 sm:block">
+                      Arahkan kursor ke blok stadion untuk cek sisa kursi, lalu klik blok untuk memilih nomor kursi satuan.
+                    </p>
+                  </>
                 )}
               </div>
             </motion.div>
