@@ -1,4 +1,4 @@
-import { productionOrigin } from './middlewares/productionOrigin';
+import { isGateAllowedPath, productionOrigin } from './middlewares/productionOrigin';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { Application } from 'express';
@@ -32,15 +32,15 @@ export function createApp(): Application {
   );
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || origin === env.CORS_ORIGIN || (env.GATE_ORIGIN && origin === env.GATE_ORIGIN)) {
-          callback(null, true);
-          return;
-        }
-        callback(null, false);
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      const isAllowed =
+        !origin ||
+        origin === env.CORS_ORIGIN ||
+        (Boolean(env.GATE_ORIGIN) &&
+          origin === env.GATE_ORIGIN &&
+          isGateAllowedPath(req.originalUrl || req.path));
+      callback(null, { origin: isAllowed, credentials: true });
     }),
   );
 

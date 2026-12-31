@@ -120,7 +120,20 @@ describe('Production cookie and Origin enforcement', () => {
     expect(isGateAllowedPath('/api/gate/redeem')).toBe(true);
     expect(isGateAllowedPath('/api/gate/logout?from=mobile')).toBe(true);
     expect(isGateAllowedPath('/api/tickets/checkin')).toBe(true);
-    for (const denied of ['/api/auth/logout', '/api/orders', '/api/admin/organizers', '/api/gate/../auth/logout', '/api/gate-evil', '/api/tickets/checkin-other', '/api/gate//redeem']) {
+    for (const denied of [
+      '/api/auth/logout',
+      '/api/orders',
+      '/api/admin/organizers',
+      '/api/gate/../auth/logout',
+      '/api/gate/%2e%2e/auth/logout',
+      '/api/gate/%2fauth',
+      '/api/gate/%5cauth',
+      '/api/gate\\auth',
+      '/api/gate-evil',
+      '/api/tickets/checkin/',
+      '/api/tickets/checkin-other',
+      '/api/gate//redeem',
+    ]) {
       expect(isGateAllowedPath(denied)).toBe(false);
       const next = vi.fn();
       productionOrigin({ method: 'POST', originalUrl: denied, path: denied, get: () => gateOrigin } as unknown as Request, {} as Response, next);
@@ -131,7 +144,26 @@ describe('Production cookie and Origin enforcement', () => {
     expect(gateLogout.status).toBe(200);
     expect(gateLogout.headers['access-control-allow-origin']).toBe(gateOrigin);
 
+    const gateSessionPreflight = await request(app)
+      .options('/api/gate/session')
+      .set('Origin', gateOrigin)
+      .set('Access-Control-Request-Method', 'GET');
+    expect(gateSessionPreflight.headers['access-control-allow-origin']).toBe(gateOrigin);
+
     const authLogoutFromGate = await request(app).post('/api/auth/logout').set('Origin', gateOrigin);
     expect(authLogoutFromGate.status).toBe(403);
+    expect(authLogoutFromGate.headers['access-control-allow-origin']).toBeUndefined();
+
+    const authMeFromGate = await request(app).get('/api/auth/me').set('Origin', gateOrigin);
+    expect(authMeFromGate.headers['access-control-allow-origin']).toBeUndefined();
+
+    const adminPaymentsFromGate = await request(app).get('/api/admin/payments').set('Origin', gateOrigin);
+    expect(adminPaymentsFromGate.headers['access-control-allow-origin']).toBeUndefined();
+
+    const authPreflightFromGate = await request(app)
+      .options('/api/auth/logout')
+      .set('Origin', gateOrigin)
+      .set('Access-Control-Request-Method', 'POST');
+    expect(authPreflightFromGate.headers['access-control-allow-origin']).toBeUndefined();
   });
 });

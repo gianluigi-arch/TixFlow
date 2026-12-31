@@ -25,6 +25,8 @@ export function QrScannerPanel({
   } | null>(null);
   const mountedRef = useRef(true);
   const startSeqRef = useRef(0);
+  const startingRef = useRef(false);
+  const activeRef = useRef(false);
   const busyScanRef = useRef(false);
   const lastScannedRef = useRef<{ code: string; at: number } | null>(null);
 
@@ -47,6 +49,8 @@ export function QrScannerPanel({
 
   const stopCamera = useCallback(async () => {
     startSeqRef.current += 1;
+    startingRef.current = false;
+    activeRef.current = false;
     const instance = scannerRef.current;
     scannerRef.current = null;
     if (mountedRef.current) {
@@ -60,6 +64,8 @@ export function QrScannerPanel({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      startingRef.current = false;
+      activeRef.current = false;
       startSeqRef.current += 1;
       const instance = scannerRef.current;
       scannerRef.current = null;
@@ -68,7 +74,8 @@ export function QrScannerPanel({
   }, [safeCleanupInstance]);
 
   const startCamera = async () => {
-    if (cameraStarting || cameraActive) return;
+    if (startingRef.current || activeRef.current) return;
+    startingRef.current = true;
     const seq = ++startSeqRef.current;
     setCameraError(null);
     setCameraStarting(true);
@@ -86,7 +93,13 @@ export function QrScannerPanel({
         { facingMode: 'environment' },
         {
           fps: 10,
-          qrbox: { width: 220, height: 220 },
+          qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+            const side = Math.max(
+              50,
+              Math.min(220, Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.72)),
+            );
+            return { width: side, height: side };
+          },
         },
         async (decodedText) => {
           const code = decodedText.trim();
@@ -127,8 +140,12 @@ export function QrScannerPanel({
         return;
       }
 
+      activeRef.current = true;
       setCameraActive(true);
     } catch (err) {
+      if (!mountedRef.current || seq !== startSeqRef.current) {
+        return;
+      }
       await stopCamera();
       if (!mountedRef.current) return;
       const message =
@@ -139,8 +156,11 @@ export function QrScannerPanel({
         `Gagal mengaktifkan kamera: ${message}. Anda tetap dapat memvalidasi tiket lewat input UUID manual di bawah.`,
       );
     } finally {
-      if (mountedRef.current && seq === startSeqRef.current) {
-        setCameraStarting(false);
+      if (seq === startSeqRef.current) {
+        startingRef.current = false;
+        if (mountedRef.current) {
+          setCameraStarting(false);
+        }
       }
     }
   };
@@ -228,13 +248,10 @@ export function QrScannerPanel({
             className="pointer-events-none absolute bottom-3 right-3 z-10 h-4 w-4 border-b-2 border-r-2 border-[#6366F1]/80"
           />
 
-          <div
-            id={READER_ELEMENT_ID}
-            className={`w-full ${cameraActive || cameraStarting ? 'block' : 'hidden'}`}
-          />
+          <div id={READER_ELEMENT_ID} className="w-full" />
 
           {!cameraActive && !cameraStarting && (
-            <div className="flex flex-col items-center justify-center px-6 text-center text-[#B8B2A8]">
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#121110] px-6 text-center text-[#B8B2A8]">
               <Camera className="mb-2.5 h-8 w-8 text-[#8A837A]" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#F3EEE8]">
                 Kamera Belum Aktif
