@@ -8,6 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './docs/swagger';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
+import adminRoutes from './routes/admin.routes';
 import authRoutes from './routes/auth.routes';
 import eventRoutes from './routes/event.routes';
 import orderRoutes from './routes/order.routes';
@@ -67,6 +68,7 @@ export function createApp(): Application {
     });
   });
 
+  app.use('/api/admin', adminRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/events', eventRoutes);
   app.use('/api/orders', orderRoutes);
