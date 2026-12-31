@@ -1,3 +1,5 @@
+> **Sistem Akses Bertingkat, Gate Scanner Hari-H & Monitor Pembayaran:** TixFlow mendukung 3 peran (`SUPER_ADMIN` / Developer, `PANITIA` / Admin Event per event lewat `events.managed_by`, dan `PARTICIPANT`), kode akses sementara petugas gerbang (`/gate`, kode acak `TXF-XXXX-XXXX` disimpan hash SHA-256 + sesi per perangkat + masa aktif `startsAt–expiresAt` divalidasi di setiap scan), serta **Monitor Pembayaran & Rekonsiliasi** (`/api/admin/payments*`). Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-31-tiered-access-scanner-payments-design.md).
+
 > **Live Production (100% Free Stack — No Credit Card):**
 > - **Web App (Frontend):** https://tixflow-ochre.vercel.app
 > - **Backend API Health:** https://tixflow-backend-two.vercel.app/api/health
@@ -163,6 +165,7 @@ erDiagram
 5. `20261230000000_session_revocation` — Kolom `users.session_version` + trigger PostgreSQL `users_invalidate_sessions` untuk pencabutan sesi otomatis saat perubahan role/password dan logout lintas perangkat.
 6. `20261230010000_order_idempotency_and_tickets` — Kolom `orders.idempotency_key` (`UNIQUE (user_id, idempotency_key)`), relasi 1-ke-banyak `tickets.order_id` (`ON DELETE RESTRICT`), dan backfill aman untuk tiket pertama historis.
 7. `20261230020000_add_midtrans_snap_fields` — Kolom `snap_token`, `snap_redirect_url`, `provider_transaction_id` (partial unique index), `provider_status`, `provider_payment_type`, dan `reconciliation_note` pada `orders`.
+8. `20261231000000_tiered_access_scanner_payments` — Enum `Role.SUPER_ADMIN`, `users.is_active` (trigger `invalidate_user_sessions` ikut menaikkan `session_version`), `events.managed_by` (backfill dari `created_by`), tabel `scanner_access_codes` & `scanner_sessions`, serta kolom audit `tickets.checked_in_by_name` & `tickets.scanner_session_id`.
 
 ---
 
@@ -193,11 +196,16 @@ Dokumentasi interaktif Swagger UI tersedia di **`http://localhost:4000/api/docs`
 | `POST` | `/api/auth/logout` | Public | Hapus cookie sesi |
 | `GET` | `/api/auth/me` | Authenticated | Profil user aktif |
 | `GET` | `/api/events` | Public | Daftar seluruh konser & tier publik (otomatis sweep expired hold) |
-| `GET` | `/api/events/managed` | `PANITIA` only | Daftar konser milik panitia yang login (`Event.createdBy`, difilter di server) |
+| `GET` | `/api/events/managed` | `SUPER_ADMIN` / `PANITIA` | Daftar konser kelolaan (`SUPER_ADMIN`: semua event; `PANITIA`: filter `Event.managedBy` di server) |
 | `GET` | `/api/events/:id` | Public | Detail konser & sisa kuota tier |
 | `GET` | `/api/events/:id/seats` | Public | Daftar `bookedSeats` dan `heldSeats` real-time |
-| `POST` | `/api/events` | `PANITIA` only | Buat konser baru (otomatis terikat ke `createdBy` panitia login) |
-| `POST` | `/api/events/:id/tiers` | `PANITIA` owner | Tambah kategori tiket pada event milik sendiri (terkunci setelah reservasi pertama untuk konser duduk, maks 3 tier) |
+| `POST` | `/api/events` | `SUPER_ADMIN` only | Buat konser baru sekaligus buat/tugaskan akun Admin Event (`managedBy`) dalam 1 transaksi atomik |
+| `PATCH` | `/api/events/:id/manager` | `SUPER_ADMIN` only | Alihkan `managedBy` event ke akun Admin Event aktif lain atau akun baru secara atomik |
+| `POST` | `/api/events/:id/tiers` | `SUPER_ADMIN` / `PANITIA` owner | Tambah kategori tiket pada event kelolaan (terkunci setelah reservasi pertama untuk konser duduk, maks 3 tier) |
+| `GET/POST` | `/api/admin/organizers*` | `SUPER_ADMIN` only | Kelola akun Admin Event (`GET /`, `POST /:id/reset-password`, `POST /:id/revoke-sessions`, `PATCH /:id/status`) |
+| `GET` | `/api/admin/payments*` | `SUPER_ADMIN` / `PANITIA` | Monitor Pembayaran & Rekonsiliasi (`/` & `/summary`; `SUPER_ADMIN` penuh + Platform Fee, `PANITIA` hanya event miliknya & Hak EO saja) |
+| `GET/POST/PATCH` | `/api/events/:id/scanner-codes*` | `SUPER_ADMIN` / `PANITIA` owner | Buat/perpanjang/cabut kode akses scanner (`TXF-XXXX-XXXX`, hash SHA-256) & cabut sesi per perangkat (`/:id/scanner-sessions/:sessionId/revoke`) |
+| `POST/GET` | `/api/gate/*` | Public / Scanner | Redeem kode + nama petugas (`POST /redeem`), cek sesi (`GET /session`), & keluar (`POST /logout`) dengan cookie `tixflow_scanner_token` |
 | `POST` | `/api/orders` | `PARTICIPANT` only | Buat order `PENDING_PAYMENT` + hold kursi/kuota 10 menit (wajib header `Idempotency-Key`, validasi inventaris kursi, atau `quantity` `1–4` Lokal/Festival) |
 | `GET` | `/api/orders/my` | `PARTICIPANT` only | Daftar pesanan milik user beserta relasi `tickets[]` |
 | `GET` | `/api/orders/:id` | `PARTICIPANT` only | Detail pesanan tunggal |
@@ -208,7 +216,7 @@ Dokumentasi interaktif Swagger UI tersedia di **`http://localhost:4000/api/docs`
 | `POST` | `/api/orders/:id/cancel` | `PARTICIPANT` only | Batalkan order pending & lepas kursi/kuota |
 | `POST` | `/api/tickets/book` | *Deprecated (`410`)* | Dinonaktifkan permanen (`410 Gone`); seluruh penerbitan tiket wajib melewati `/api/orders` |
 | `GET` | `/api/tickets/my` | `PARTICIPANT` only | Daftar E-Ticket milik user beserta `ticketCode`, `orderId`, & `seatNumber` |
-| `POST` | `/api/tickets/checkin` | `PANITIA` owner | Validasi QR Code tiket secara atomik khusus event milik panitia login (`404` untuk tiket event lain tanpa bocor PII) |
+| `POST` | `/api/tickets/checkin` | `SUPER_ADMIN` / `PANITIA` owner / Gate Scanner | Validasi QR Code tiket secara atomik + catat `checkedInByName` (limiter per-aktor ramah Wi-Fi venue; `404` untuk tiket event lain tanpa bocor PII) |
 
 ---
 
@@ -254,7 +262,8 @@ Konfigurasi aktif produksi memakai 100% layanan gratis tanpa kartu kredit:
 Startup container tidak lagi menjalankan seed secara otomatis. Untuk mengisi data demo pada database nonproduksi yang belum memiliki order, jalankan `ALLOW_DEMO_SEED=true npm run prisma:seed` di `backend/`.
 | Role | Email | Password | Keterangan |
 | :--- | :--- | :--- | :--- |
-| `PANITIA` | `panitia@tixflow.test` | `Panitia123!` | Promotor / Admin (Dashboard & Scan QR) |
+| `SUPER_ADMIN` | `developer@tixflow.test` | `Developer123!` | Developer / Super Admin (buat event + EO, monitor pembayaran penuh, kontrol akun & scanner). Untuk produksi/Neon yang sudah ada transaksi, gunakan `SUPER_ADMIN_EMAIL=... SUPER_ADMIN_PASSWORD=... npm run admin:provision` di `backend/`. |
+| `PANITIA` | `panitia@tixflow.test` | `Panitia123!` | Admin Event (Dashboard event kelolaan, transaksi net EO, kode scanner & Scan QR) |
 | `PARTICIPANT` | `peserta@tixflow.test` | `Peserta123!` | Akun penonton untuk tes booking, checkout & E-Ticket |
 | `PARTICIPANT` | `audience@tixflow.test` | `Audience123!` | Akun latar belakang pemilik `429` kursi demo ter-booking di 10 stadion World Tour |
 
