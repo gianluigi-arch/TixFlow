@@ -225,39 +225,54 @@ export async function updateEventScannerCode(
       maxDevices?: number;
     };
 
-    const existing = await prisma.scannerAccessCode.findUnique({
-      where: { id: codeId },
-    });
-    if (!existing || existing.eventId !== id) {
-      throw new AppError(404, 'Kode akses scanner tidak ditemukan.');
-    }
-    if (existing.revokedAt) {
-      throw new AppError(409, 'Kode yang sudah dicabut tidak dapat diubah. Buat kode baru.');
-    }
+    const updated = await transactionWithRetry(prisma, async (tx) => {
+      const lockedRows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          event_id: string;
+          starts_at: Date;
+          expires_at: Date;
+          revoked_at: Date | null;
+        }>
+      >`
+        SELECT id, event_id, starts_at, expires_at, revoked_at
+        FROM scanner_access_codes
+        WHERE id = ${codeId}::uuid AND event_id = ${id}::uuid
+        FOR UPDATE
+      `;
 
-    const nextStartsAt = startsAt ?? existing.startsAt;
-    const nextExpiresAt = expiresAt ?? existing.expiresAt;
-    validateScannerWindow(nextStartsAt, nextExpiresAt);
+      const existing = lockedRows[0];
+      if (!existing) {
+        throw new AppError(404, 'Kode akses scanner tidak ditemukan.');
+      }
+      if (existing.revoked_at) {
+        throw new AppError(409, 'Kode yang sudah dicabut tidak dapat diubah. Buat kode baru.');
+      }
 
-    const updated = await prisma.scannerAccessCode.update({
-      where: { id: codeId },
-      data: {
-        ...(label !== undefined ? { label } : {}),
-        ...(startsAt ? { startsAt } : {}),
-        ...(expiresAt ? { expiresAt } : {}),
-        ...(maxDevices !== undefined ? { maxDevices } : {}),
-      },
-      select: {
-        id: true,
-        eventId: true,
-        codeHint: true,
-        label: true,
-        startsAt: true,
-        expiresAt: true,
-        maxDevices: true,
-        revokedAt: true,
-        createdAt: true,
-      },
+      const nextStartsAt = startsAt ?? new Date(existing.starts_at);
+      const nextExpiresAt = expiresAt ?? new Date(existing.expires_at);
+      validateScannerWindow(nextStartsAt, nextExpiresAt);
+
+      return tx.scannerAccessCode.update({
+        where: { id: codeId },
+        data: {
+          ...(label !== undefined ? { label } : {}),
+          ...(startsAt ? { startsAt } : {}),
+          ...(expiresAt ? { expiresAt } : {}),
+          ...(maxDevices !== undefined ? { maxDevices } : {}),
+        },
+        select: {
+          id: true,
+          eventId: true,
+          codeHint: true,
+          label: true,
+          startsAt: true,
+          expiresAt: true,
+          maxDevices: true,
+          revokedAt: true,
+          createdAt: true,
+        },
+      });
     });
 
     res.status(200).json({

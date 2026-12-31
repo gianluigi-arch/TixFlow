@@ -368,11 +368,13 @@ export default function CatalogPage() {
   }
 
   const utilityCard =
-    user?.role === 'PANITIA'
-      ? { href: '/admin/dashboard', label: 'Dashboard', sub: 'Promotor', icon: LayoutDashboard }
-      : user?.role === 'PARTICIPANT'
-        ? { href: '/my-tickets', label: 'Tiket Saya', sub: 'QR Pass', icon: Ticket }
-        : { href: '/login', label: 'Masuk Akun', sub: 'Member', icon: LogIn };
+    user?.role === 'SUPER_ADMIN'
+      ? { href: '/admin/dashboard', label: 'Console', sub: 'Developer', icon: LayoutDashboard }
+      : user?.role === 'PANITIA'
+        ? { href: '/admin/dashboard', label: 'Dashboard', sub: 'Admin Event', icon: LayoutDashboard }
+        : user?.role === 'PARTICIPANT'
+          ? { href: '/my-tickets', label: 'Tiket Saya', sub: 'QR Pass', icon: Ticket }
+          : { href: '/login', label: 'Masuk Akun', sub: 'Member', icon: LogIn };
   const UtilityIcon = utilityCard.icon;
 
   const useLightChrome = isLight;

@@ -388,7 +388,7 @@ export function CinematicEventDetail({
       );
     }
 
-    if (user.role === 'PANITIA') {
+    if (user.role === 'PANITIA' || user.role === 'SUPER_ADMIN') {
       return (
         <button
           type="button"

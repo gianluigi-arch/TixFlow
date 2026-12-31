@@ -69,7 +69,22 @@ export function CreateEventWithAdminModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        setTitle('');
+        setDescription('');
+        setEventDate('');
+        setVenue('');
+        setProvince('DKI Jakarta');
+        setConcertScope('WORLD_TOUR');
+        setAssignMode('new');
+        setAdminName('');
+        setAdminEmail('');
+        setAdminPassword('');
+        setError(null);
+        setCreatedSummary(null);
+        setCopied(false);
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

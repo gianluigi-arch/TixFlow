@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, RefreshCw, UserCog, X } from 'lucide-react';
 import { ApiError, eventsApi } from '@/lib/api';
 import type { EventItem, OrganizerAccountItem } from '@/types/api';
 
 interface ReassignManagerModalProps {
-  event: EventItem | null;
+  event: EventItem;
   organizers: OrganizerAccountItem[];
   onClose: () => void;
   onUpdated: (event: EventItem, message: string) => void;
@@ -19,17 +19,24 @@ export function ReassignManagerModal({
   onUpdated,
 }: ReassignManagerModalProps) {
   const activeOrganizers = organizers.filter((o) => o.isActive);
-  const [mode, setMode] = useState<'existing' | 'new'>('existing');
-  const [selectedId, setSelectedId] = useState<string>(
-    event?.managedBy || activeOrganizers[0]?.id || '',
+  const [mode, setMode] = useState<'existing' | 'new'>(
+    activeOrganizers.length > 0 ? 'existing' : 'new',
   );
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const currentActive = activeOrganizers.find((o) => o.id === event.managedBy);
+    return currentActive?.id || activeOrganizers[0]?.id || '';
+  });
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!event) return null;
+  useEffect(() => {
+    if (!selectedId && activeOrganizers.length > 0) {
+      setSelectedId(activeOrganizers[0].id);
+    }
+  }, [selectedId, activeOrganizers]);
 
   const generatePwd = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#';

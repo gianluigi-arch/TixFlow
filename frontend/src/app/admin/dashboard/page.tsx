@@ -1634,16 +1634,19 @@ export default function AdminDashboardPage() {
             onClose={() => setIsCreateModalOpen(false)}
             onCreated={handleEventProvisioned}
           />
-          <ReassignManagerModal
-            event={reassignEventTarget}
-            organizers={organizers}
-            onClose={() => setReassignEventTarget(null)}
-            onUpdated={(_ev, msg) => {
-              setToastMessage(msg);
-              void loadEvents();
-              void loadOrganizers();
-            }}
-          />
+          {reassignEventTarget && (
+            <ReassignManagerModal
+              key={reassignEventTarget.id}
+              event={reassignEventTarget}
+              organizers={organizers}
+              onClose={() => setReassignEventTarget(null)}
+              onUpdated={(_ev, msg) => {
+                setToastMessage(msg);
+                void loadEvents();
+                void loadOrganizers();
+              }}
+            />
+          )}
         </>
       )}
     </div>

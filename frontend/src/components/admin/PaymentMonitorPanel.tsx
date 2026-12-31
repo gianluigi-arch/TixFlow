@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -68,6 +68,7 @@ export function PaymentMonitorPanel({
   const [channel, setChannel] = useState<PaymentChannel | ''>('');
   const [onlyReconciliation, setOnlyReconciliation] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
 
   const [summary, setSummary] = useState<AdminPaymentSummary | null>(null);
@@ -75,36 +76,58 @@ export function PaymentMonitorPanel({
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const listReqIdRef = useRef(0);
 
-  const loadData = useCallback(async () => {
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const sumRes = await adminApi.paymentSummary(eventId || undefined);
+      setSummary(sumRes);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal memuat ringkasan pembayaran.');
+    }
+  }, [eventId]);
+
+  const loadOrders = useCallback(async () => {
+    const reqId = ++listReqIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      const [sumRes, listRes] = await Promise.all([
-        adminApi.paymentSummary(eventId || undefined),
-        adminApi.listPayments({
-          eventId: eventId || undefined,
-          status: status || undefined,
-          paymentMethod: channel || undefined,
-          needsReconciliation: onlyReconciliation ? true : undefined,
-          search: search.trim() || undefined,
-          page,
-          limit: 20,
-        }),
-      ]);
-      setSummary(sumRes);
+      const listRes = await adminApi.listPayments({
+        eventId: eventId || undefined,
+        status: status || undefined,
+        paymentMethod: channel || undefined,
+        needsReconciliation: onlyReconciliation ? true : undefined,
+        search: debouncedSearch || undefined,
+        page,
+        limit: 20,
+      });
+      if (reqId !== listReqIdRef.current) return;
       setOrders(listRes.orders);
       setPagination(listRes.pagination);
     } catch (err) {
+      if (reqId !== listReqIdRef.current) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat data pembayaran.');
     } finally {
-      setLoading(false);
+      if (reqId === listReqIdRef.current) setLoading(false);
     }
-  }, [eventId, status, channel, onlyReconciliation, search, page]);
+  }, [eventId, status, channel, onlyReconciliation, debouncedSearch, page]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    void loadOrders();
+  }, [loadOrders]);
+
+  const loadData = async () => {
+    await Promise.all([loadSummary(), loadOrders()]);
+  };
 
   return (
     <section className="space-y-4">
@@ -236,7 +259,13 @@ export function PaymentMonitorPanel({
                 key={item.method}
                 type="button"
                 onClick={() => {
-                  setChannel(channel === item.method ? '' : item.method);
+                  if (channel === item.method) {
+                    setChannel('');
+                    setStatus('');
+                  } else {
+                    setChannel(item.method);
+                    setStatus('PAID');
+                  }
                   setPage(1);
                 }}
                 className={`rounded-2xl border p-3 text-left transition ${

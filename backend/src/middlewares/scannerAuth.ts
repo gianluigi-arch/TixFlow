@@ -45,12 +45,31 @@ export const gateRedeemRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   skipSuccessfulRequests: true,
+  // Only count invalid/revoked code attempts (401) toward IP brute-force lockout so
+  // legitimate early arrival (403) or maxDevices (409) never locks out shared venue Wi-Fi.
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => env.NODE_ENV === 'test',
   message: {
     status: 'error',
     message: 'Terlalu banyak percobaan kode akses gagal. Coba lagi dalam 15 menit.',
+  },
+});
+
+export const preAuthCheckinRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  skipSuccessfulRequests: true,
+  // Only count unauthenticated/forbidden (401/403) hits per IP to prevent DB-flood DoS
+  // without penalizing legitimate authenticated scans (200/400/404/409) on shared venue Wi-Fi.
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  message: {
+    status: 'error',
+    message: 'Terlalu banyak percobaan autentikasi scanner gagal dari jaringan ini.',
   },
 });
 

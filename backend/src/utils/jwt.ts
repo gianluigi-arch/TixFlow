@@ -73,13 +73,15 @@ export function getClearCookieOptions(): CookieOptions {
   };
 }
 
-export function getScannerCookieOptions(expiresAt: Date): CookieOptions {
+export function getScannerCookieOptions(_expiresAt?: Date): CookieOptions {
   return {
     httpOnly: true,
     secure: isCookieSecure(),
     sameSite: 'lax',
     path: '/',
-    expires: expiresAt,
+    // Use 7-day ceiling (max scanner code window) so +2h extensions keep working
+    // on already-redeemed phones; DB expires_at enforces actual expiry on every request.
+    maxAge: SEVEN_DAYS_MS,
   };
 }
 

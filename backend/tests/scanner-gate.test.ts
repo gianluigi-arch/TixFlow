@@ -378,4 +378,50 @@ describe('Temporary Gate Scanner Access Codes, Device Sessions & Venue Check-in'
       }),
     );
   });
+
+  it('sets 7-day cookie maxAge so +2h extensions survive, and locks scanner_access_codes FOR UPDATE on PATCH (Review Important #2 & #4)', async () => {
+    const now = Date.now();
+    // Redeem cookie uses maxAge=7d (not rigid initial expiresAt) so DB +2h extensions keep working
+    db.$queryRaw.mockResolvedValueOnce([
+      {
+        id: code1Id,
+        event_id: event1Id,
+        starts_at: new Date(now - 3600_000),
+        expires_at: new Date(now + 1800_000),
+        max_devices: 20,
+        revoked_at: null,
+      },
+    ]);
+    db.scannerSession.count.mockResolvedValueOnce(0);
+    db.scannerSession.create.mockResolvedValueOnce({
+      id: sessionAId,
+      accessCodeId: code1Id,
+      eventId: event1Id,
+      staffName: 'Petugas Shift',
+      createdAt: new Date(),
+    });
+    const redeemRes = await request(app)
+      .post('/api/gate/redeem')
+      .send({ code: 'TXF-8K2M-9P4Q', staffName: 'Petugas Shift' });
+    expect(redeemRes.status).toBe(200);
+    const setCookies = ([] as string[]).concat(redeemRes.headers['set-cookie'] ?? []);
+    expect(setCookies.some((c) => c.startsWith(`${SCANNER_COOKIE_NAME}=`) && c.includes('Max-Age=604800'))).toBe(true);
+
+    // PATCH updateEventScannerCode locks row FOR UPDATE and rejects revoked code with 409
+    db.$queryRaw.mockResolvedValueOnce([
+      {
+        id: code1Id,
+        event_id: event1Id,
+        starts_at: new Date(now - 3600_000),
+        expires_at: new Date(now + 3600_000),
+        revoked_at: new Date(now - 60_000),
+      },
+    ]);
+    const patchRevoked = await request(app)
+      .patch(`/api/events/${event1Id}/scanner-codes/${code1Id}`)
+      .set('Cookie', authCookie(superAdminId, Role.SUPER_ADMIN))
+      .send({ expiresAt: new Date(now + 7200_000).toISOString() });
+    expect(patchRevoked.status).toBe(409);
+    expect(db.scannerAccessCode.update).not.toHaveBeenCalled();
+  });
 });

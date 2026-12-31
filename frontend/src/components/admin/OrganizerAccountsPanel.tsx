@@ -36,6 +36,7 @@ export function OrganizerAccountsPanel({
   const [error, setError] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<OrganizerAccountItem | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
 
   const handleToggleStatus = async (org: OrganizerAccountItem) => {
@@ -68,15 +69,16 @@ export function OrganizerAccountsPanel({
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
-    setError(null);
+    setResetError(null);
     setResetting(true);
     try {
       const msg = await adminApi.resetOrganizerPassword(resetTarget.id, newPassword);
       onToast(`${resetTarget.name}: ${msg}`);
       setResetTarget(null);
       setNewPassword('');
+      setResetError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mereset password.');
+      setResetError(err instanceof ApiError ? err.message : 'Gagal mereset password.');
     } finally {
       setResetting(false);
     }
@@ -215,6 +217,7 @@ export function OrganizerAccountsPanel({
                     onClick={() => {
                       setResetTarget(org);
                       setNewPassword('');
+                      setResetError(null);
                     }}
                     className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3.5 text-[11px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)] disabled:opacity-50"
                   >
@@ -289,6 +292,14 @@ export function OrganizerAccountsPanel({
             <p className="mt-3 text-xs text-[var(--text-secondary)]">
               Mengganti password akan langsung mencabut seluruh sesi login aktif akun ini.
             </p>
+            {resetError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-text)]"
+              >
+                {resetError}
+              </div>
+            )}
             <form onSubmit={(e) => void handleResetPassword(e)} className="mt-4 space-y-3">
               <div className="flex gap-2">
                 <input

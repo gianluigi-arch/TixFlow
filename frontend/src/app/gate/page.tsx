@@ -44,6 +44,7 @@ function GateWorkspace() {
   const [latestOutcome, setLatestOutcome] = useState<GateScanOutcome | null>(null);
   const [history, setHistory] = useState<GateScanOutcome[]>([]);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const checkExistingSession = useCallback(async () => {
     setCheckingSession(true);
@@ -122,12 +123,19 @@ function GateWorkspace() {
   };
 
   const handleLogout = async () => {
+    setLogoutError(null);
     setLoggingOut(true);
     try {
       await gateApi.logout();
       setSession(null);
       setLatestOutcome(null);
       setHistory([]);
+    } catch (err) {
+      setLogoutError(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal menutup sesi karena koneksi terputus. Coba lagi.',
+      );
     } finally {
       setLoggingOut(false);
     }
@@ -278,6 +286,14 @@ function GateWorkspace() {
             Keluar
           </button>
         </div>
+        {logoutError && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2 text-xs font-medium text-[var(--status-danger-text)]"
+          >
+            {logoutError}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

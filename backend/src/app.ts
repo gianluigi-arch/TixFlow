@@ -12,6 +12,7 @@ import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 import {
   authenticateCheckinActor,
   checkinActorRateLimiter,
+  preAuthCheckinRateLimiter,
 } from './middlewares/scannerAuth';
 import { validateRequest } from './middlewares/validate';
 import adminRoutes from './routes/admin.routes';
@@ -61,6 +62,7 @@ export function createApp(): Application {
   app.post(
     '/api/tickets/checkin',
     productionOrigin,
+    preAuthCheckinRateLimiter,
     authenticateCheckinActor,
     checkinActorRateLimiter,
     validateRequest(checkinTicketSchema),
