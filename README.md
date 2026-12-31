@@ -1,10 +1,11 @@
-> **Sistem Akses Bertingkat, Gate Scanner Hari-H & Monitor Pembayaran:** TixFlow mendukung 3 peran (`SUPER_ADMIN` / Developer, `PANITIA` / Admin Event per event lewat `events.managed_by`, dan `PARTICIPANT`), kode akses sementara petugas gerbang (`/gate`, kode acak `TXF-XXXX-XXXX` disimpan hash SHA-256 + sesi per perangkat + masa aktif `startsAt–expiresAt` divalidasi di setiap scan), serta **Monitor Pembayaran & Rekonsiliasi** (`/api/admin/payments*`). Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-31-tiered-access-scanner-payments-design.md).
+> **Sistem Akses Bertingkat, Web Gate Scanner Mandiri (`gate-app/`) & Monitor Pembayaran:** TixFlow mendukung 3 peran (`SUPER_ADMIN` / Developer, `PANITIA` / Admin Event per event lewat `events.managed_by`, dan `PARTICIPANT`), **aplikasi web kerja terpisah untuk petugas scan Hari-H (`gate-app/`)** pada domain Vercel tersendiri (kode acak `TXF-XXXX-XXXX` disimpan hash SHA-256 + sesi per perangkat + masa aktif `startsAt–expiresAt` divalidasi di setiap scan + isolasi origin `GATE_ORIGIN` khusus `/api/gate/*` & `/api/tickets/checkin`), serta **Monitor Pembayaran & Rekonsiliasi** (`/api/admin/payments*`). Lihat [rancangan sistem bertingkat](docs/superpowers/specs/2026-12-31-tiered-access-scanner-payments-design.md) dan [rancangan web gate mandiri](docs/superpowers/specs/2026-12-31-standalone-gate-app-design.md).
 
 > **Live Production (100% Free Stack — No Credit Card):**
-> - **Web App (Frontend):** https://tixflow-ochre.vercel.app
+> - **Web Utama (Penonton & Admin — Vercel):** https://tixflow-ochre.vercel.app
+> - **Web Gate Scanner (Khusus Petugas Hari-H — Vercel `gate-app/`):** Project Vercel terpisah (`tixflow-gate`, proxy same-origin `/api/*` → backend)
 > - **Backend API Health:** https://tixflow-backend-two.vercel.app/api/health
 > - **Swagger API Docs:** https://tixflow-backend-two.vercel.app/api/docs
-> - **Stack:** **Vercel** (Next.js 15 Frontend + Serverless Express Backend `sin1`) + **Neon PostgreSQL 16** (`ap-southeast-1`) + **Midtrans Snap Sandbox** (`simulator.sandbox.midtrans.com`).
+> - **Stack:** **Vercel** (Next.js 15 Web Utama + Next.js 15 Web Gate Scanner Mandiri + Serverless Express Backend `sin1`) + **Neon PostgreSQL 16** (`ap-southeast-1`) + **Midtrans Snap Sandbox** (`simulator.sandbox.midtrans.com`).
 
 > **Midtrans Snap Sandbox & Cloud Deploy Live:** Checkout terintegrasi dengan **Midtrans Snap Sandbox** (`POST /api/orders/:id/snap-token`, fallback `POST /api/orders/:id/sync`, dan webhook server-to-server `POST /api/webhooks/midtrans` dengan verifikasi SHA-512 `timingSafeEqual` mendukung `MIDTRANS_SIGNATURE_SECRET_KEY` Multi-Key + konfirmasi authoritative Status API + validasi `gross_amount` `.00` + transaksi atomik idempoten tunggal). Tier gratis (`Rp 0`) diterbitkan atomik dengan batas maksimal **2 tiket gratis/akun/event** & rate limit, sedangkan tier berbayar wajib minimal `Rp 1.000`. Lihat [rancangan lengkap](docs/superpowers/specs/2026-12-30-midtrans-snap-deploy-design.md).
 
@@ -66,7 +67,7 @@ Sistem *ticketing* konser **World Tour, Festival & Lokal Indonesia** berbasis ar
       3. **Monitor Pembayaran & Rekonsiliasi (`PaymentMonitorPanel.tsx`):** Audit riwayat transaksi lintas seluruh event, breakdown **Total Bruto**, **Hak Penyelenggara (EO)**, **Biaya Layanan Platform**, distribusi kanal (`GoPay`, `QRIS`, `BCA VA`, `Mandiri VA`, `BNI VA`, `OVO`, `Gratis`, `Lainnya/OTHER` 100% rekonsiliasi), tabel aliran dana per event, jejak `providerTransactionId` & `paymentRef` Midtrans, serta filter **Perlu Rekonsiliasi**.
       4. **Kode Scanner (`ScannerCodesPanel.tsx`):** Buat kode acak `TXF-XXXX-XXXX` (disimpan hash SHA-256, plaintext 1× tampil + tombol salin link `/gate`), atur jendela `startsAt`–`expiresAt` (default H-3 jam s/d H+8 jam, maks 7 hari, tombol cepat `+2 Jam`), batas `maxDevices` (1–200), cabut kode (cascade semua sesi), atau cabut **per perangkat petugas**.
     - **`PANITIA` (Admin Event — 3 Tab):** Hanya mengakses event yang ditugaskan padanya (`events.managedBy`): **Event Saya** (statistik kuota & tambah tier, tanpa tombol buat event), **Transaksi Event** (hanya nominal **Hak EO `amount`**, metode bayar & status — `adminFee`, `totalAmount`, `grossRevenue`, dan `platformFeeRevenue` dihilangkan sepenuhnya dari DTO), serta **Kode Scanner** khusus event miliknya.
-  - **Halaman Petugas Scan Hari-H (`/gate`, Mobile-First):** Tanpa perlu membuat akun — petugas cukup memasukkan **Kode Akses** (`TXF-XXXX-XXXX`, `autoCapitalize="characters"`, `spellCheck={false}`) dan **Nama Petugas** (tanpa input Gate). Menggunakan HttpOnly cookie terpisah (`tixflow_scanner_token`, `maxAge` 7 hari agar perpanjangan `+2 Jam` tetap hidup) sehingga aman berdampingan dengan akun penonton di HP yang sama, divalidasi `startsAt`–`expiresAt` & status revoke pada **setiap request check-in**, mencatat `checkedInByName` + `scannerSessionId`, dan memakai rate limiter ramah Wi-Fi venue (`gateRedeemRateLimiter` hanya menghitung `401`, `preAuthCheckinRateLimiter` 30 gagal `401`/`403`, dan `checkinActorRateLimiter` 600 req/15 menit per perangkat).
+  - **Web Khusus Petugas Scan Hari-H (`gate-app/`, Mobile-First & PWA Standalone):** Aplikasi web mandiri di domain berbeda (tanpa katalog, navbar, atau tombol login/daftar penonton) — petugas tinggal buka link Web Gate yang dibagikan dari tombol **Salin Link Web Gate** di dashboard, memasukkan **Kode Akses** (`TXF-XXXX-XXXX`, `autoCapitalize="characters"`, `spellCheck={false}`) dan **Nama Petugas** (tanpa input Gate). Memakai proxy same-origin `/api/*` + HttpOnly cookie terpisah (`tixflow_scanner_token`, `maxAge` 7 hari agar perpanjangan `+2 Jam` tetap hidup), dibatasi ketat di backend lewat `GATE_ORIGIN` hanya ke `/api/gate/*` & `/api/tickets/checkin`, mencatat `checkedInByName` + `scannerSessionId`, dilengkapi PWA `manifest.webmanifest`, guard unmount kamera, dan rate limiter ramah Wi-Fi venue (`gateRedeemRateLimiter`, `preAuthCheckinRateLimiter`, `checkinActorRateLimiter`).
   - **Gate Scanner Admin (`/admin/scan`):** Validasi check-in QR gerbang secara atomik (`VALID → USED`) untuk `SUPER_ADMIN` dan `PANITIA` (menampilkan nama petugas/admin validator `checkedInByName`).
 
 ---
@@ -298,15 +299,19 @@ Konfigurasi aktif produksi memakai 100% layanan gratis tanpa kartu kredit:
      ```
 2. **Backend — Vercel Serverless Express (Hobby, Root Directory: `backend`, Region `sin1`):**
    - Dikonfigurasi lewat `backend/api/index.ts` dan `backend/vercel.json` (`installCommand: "npm ci --include=dev"`, `buildCommand: "npx prisma generate && npm run build"`, `regions: ["sin1"]`, Prisma `binaryTargets = ["native", "rhel-openssl-3.0.x"]`).
-   - Env vars utama: `NODE_ENV=production`, `DATABASE_URL` (Neon Direct), `JWT_SECRET` (acak ≥ 32 karakter), `JWT_EXPIRES_IN=7d`, `CORS_ORIGIN=https://<domain-frontend-vercel>`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1`, `PAYMENT_PROVIDER=midtrans`, `MIDTRANS_IS_PRODUCTION=false`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` (wajib untuk akun Midtrans Multi-Key), `PAYMENT_SIMULATION=false`, `ALLOW_DEMO_SEED=false`.
+   - Env vars utama: `NODE_ENV=production`, `DATABASE_URL` (Neon Direct), `JWT_SECRET` (acak ≥ 32 karakter), `JWT_EXPIRES_IN=7d`, `CORS_ORIGIN=https://<domain-frontend-vercel>`, `GATE_ORIGIN=https://<domain-gate-vercel>` (terisolasi khusus `/api/gate/*` & `/api/tickets/checkin`), `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1`, `PAYMENT_PROVIDER=midtrans`, `MIDTRANS_IS_PRODUCTION=false`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` (wajib untuk akun Midtrans Multi-Key), `PAYMENT_SIMULATION=false`, `ALLOW_DEMO_SEED=false`.
    - Pasang **Payment Notification URL** di Midtrans Sandbox Dashboard (**Settings → Payment → Notification URL**) ke `https://<domain-backend-vercel>/api/webhooks/midtrans`.
    - *(Alternatif: `backend/` juga tetap kompatibel untuk Render Web Service maupun Docker Compose produksi.)*
-3. **Frontend — Vercel Next.js 15 (Hobby, Root Directory: `frontend`):**
-   - Env vars: `NEXT_PUBLIC_API_URL=same-origin` dan `BACKEND_API_URL=https://<domain-backend-vercel>` (Next.js `rewrites` mem-proxy `/api/:path*` same-origin agar cookie `HttpOnly; Secure; SameSite=Lax` & `productionOrigin` berjalan mulus).
+3. **Frontend Web Utama — Vercel Next.js 15 (Hobby, Root Directory: `frontend`):**
+   - Env vars: `NEXT_PUBLIC_API_URL=same-origin`, `BACKEND_API_URL=https://<domain-backend-vercel>`, dan `NEXT_PUBLIC_GATE_APP_URL=https://<domain-gate-vercel>` (Next.js `rewrites` mem-proxy `/api/:path*` same-origin agar cookie `HttpOnly; Secure; SameSite=Lax` & `productionOrigin` berjalan mulus).
    - Font (`Barlow Condensed`, `DM Sans`, `JetBrains Mono`) dimuat lewat Google Fonts stylesheet di `layout.tsx` agar build Vercel kebal dari isu regex `@next/font/google` pada Next.js 15.3.
+4. **Web Gate Scanner Mandiri — Vercel Next.js 15 (Hobby, Root Directory: `gate-app`):**
+   - Env var: `BACKEND_API_URL=https://<domain-backend-vercel>` (mem-proxy `/api/:path*` same-origin agar cookie `tixflow_scanner_token` aman di Safari iOS & Chrome Android tanpa isu third-party cookie).
+   - Hanya berisi portal login kode akses + kamera QR scanner + riwayat scan (tanpa katalog/navbar/footer web utama) dan mendukung *Add to Home Screen* (`manifest.webmanifest`).
 
 ### URL Layanan Lokal
-- **Frontend (Next.js):** http://localhost:3000
+- **Frontend Web Utama (Next.js):** http://localhost:3000
+- **Web Gate Scanner Mandiri (`gate-app/`):** http://localhost:3001
 - **Backend API:** http://localhost:4000
 - **Swagger UI:** http://localhost:4000/api/docs
 - **PostgreSQL 16:** `localhost:5432`
@@ -321,7 +326,7 @@ Startup container tidak lagi menjalankan seed secara otomatis. Untuk mengisi dat
 | `PARTICIPANT` | `audience@tixflow.test` | `Audience123!` | Akun latar belakang pemilik `429` kursi demo ter-booking di 10 stadion World Tour |
 
 ### Catatan Pengembangan & Roadmap Berikutnya
-- **Status Uji Otomatis Terbaru:** Backend **144/144 test Vitest lulus** (14 file test mencakup keamanan pembayaran, kursi stadion, idempotensi, Midtrans Snap, RBAC 3 tingkat, Monitor Pembayaran, dan Gate Scanner), `tsc --noEmit` & `next build` (11/11 rute termasuk `/gate`) lulus bersih, dan scan UTF-8 ketat (`112` file) 0 error.
+- **Status Uji Otomatis Terbaru:** Backend **146/146 test Vitest lulus** (14 file test mencakup keamanan pembayaran, kursi stadion, idempotensi, Midtrans Snap, RBAC 3 tingkat, Monitor Pembayaran, Gate Scanner, dan isolasi `GATE_ORIGIN`), `tsc --noEmit` & `next build` pada `frontend/` (`11/11` rute) serta `gate-app/` (`/` + `/manifest.webmanifest`) lulus bersih, dan scan UTF-8 ketat 0 error.
 - **Fase Berikutnya — Perbaikan Tampilan Mobile (`390×844`):** Audit visual mobile lengkap (P0–P3 untuk `/`, `/events/[id]`, `/admin/dashboard`, `/admin/scan`, `/checkout`) sudah didokumentasikan di [docs/mobile.md](docs/mobile.md) dan siap dieksekusi setelah tes kamera `/gate` di HP.
 - **Jangan** jalankan `npm run build` di `frontend/` saat `next dev` sedang berjalan (bisa menimpa `.next/` dan menyebabkan 404 CSS/JS). Gunakan `npm run typecheck` selama pengembangan.
 - Setelah mengubah `tailwind.config.ts`, restart `next dev`.
