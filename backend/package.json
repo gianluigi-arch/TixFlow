@@ -12,6 +12,7 @@
     "test:concurrency": "tsx scripts/test-concurrency.ts",
     "prisma:generate": "prisma generate",
     "prisma:seed": "tsx prisma/seed.ts",
+    "admin:provision": "tsx scripts/provision-super-admin.ts",
     "test:stage2": "tsx scripts/test-stage2.ts",
     "test:stage3": "tsx scripts/test-stage3.ts",
     "test:stage4": "tsx scripts/test-stage4.ts"

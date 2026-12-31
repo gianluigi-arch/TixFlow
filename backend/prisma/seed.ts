@@ -540,18 +540,32 @@ async function main(): Promise<void> {
   if (await prisma.order.count() > 0) {
     throw new Error('Demo seed refused: this database already contains orders. Use an isolated demo database.');
   }
+  const developerHash = await bcrypt.hash('Developer123!', 10);
   const panitiaHash = await bcrypt.hash('Panitia123!', 10);
   const participantHash = await bcrypt.hash('Peserta123!', 10);
   const audienceHash = await bcrypt.hash('Audience123!', 10);
 
+  const developer = await prisma.user.upsert({
+    where: { email: 'developer@tixflow.test' },
+    update: { name: 'TixFlow Developer', role: Role.SUPER_ADMIN, isActive: true },
+    create: {
+      name: 'TixFlow Developer',
+      email: 'developer@tixflow.test',
+      passwordHash: developerHash,
+      role: Role.SUPER_ADMIN,
+      isActive: true,
+    },
+  });
+
   const panitia = await prisma.user.upsert({
     where: { email: 'panitia@tixflow.test' },
-    update: { name: 'TixFlow Live Promoter' },
+    update: { name: 'TixFlow Live Promoter', isActive: true },
     create: {
       name: 'TixFlow Live Promoter',
       email: 'panitia@tixflow.test',
       passwordHash: panitiaHash,
       role: Role.PANITIA,
+      isActive: true,
     },
   });
 
@@ -588,7 +602,8 @@ async function main(): Promise<void> {
         description: concert.description,
         eventDate: concert.eventDate,
         location: concert.location,
-        createdBy: panitia.id,
+        createdBy: developer.id,
+        managedBy: panitia.id,
       },
       create: {
         id: concert.id,
@@ -596,7 +611,8 @@ async function main(): Promise<void> {
         description: concert.description,
         eventDate: concert.eventDate,
         location: concert.location,
-        createdBy: panitia.id,
+        createdBy: developer.id,
+        managedBy: panitia.id,
       },
     });
 
