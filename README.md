@@ -16,9 +16,9 @@
 
 > **Batas pembayaran simulasi dan seed:** `POST /api/orders/:id/pay` ditolak secara default dan selalu ditolak pada `NODE_ENV=production` (produksi menggunakan alur **Midtrans Snap**). Simulasi lokal tanpa Midtrans hanya dapat diaktifkan dengan `PAYMENT_SIMULATION=true` pada backend nonproduksi. Endpoint `/api/tickets/book` telah dipensiunkan (HTTP 410); gunakan lifecycle order. Startup container hanya menjalankan migrasi dan server, tanpa seed. Seed manual membutuhkan `ALLOW_DEMO_SEED=true`, lingkungan nonproduksi, dan database demo tanpa order.
 
-# TixFlow — World Tour & Local Concert Ticketing & QR Access System
+# TixFlow — World Tour & Local Concert Ticketing, Payment Gateway & Tiered QR Access System
 
-Sistem *ticketing* konser **World Tour & Lokal Indonesia** berbasis arsitektur *full-stack* dengan **denah stadion interaktif (pilih kursi satuan)**, **checkout & built-in payment gateway dengan hold kursi 10 menit**, **pencegahan overselling/double-booking konkuren (`FOR UPDATE`)**, dan **validasi akses gerbang QR Code secara atomik**.
+Sistem *ticketing* konser **World Tour, Festival & Lokal Indonesia** berbasis arsitektur *full-stack* (**Next.js 15 + Express + Prisma + PostgreSQL 16**) dengan **denah stadion interaktif (pilih kursi satuan)**, **integrasi Midtrans Snap Sandbox + webhook atomik**, **manajemen akses bertingkat 3 peran (`SUPER_ADMIN`, `PANITIA`, `PARTICIPANT`) + petugas scan sementara Hari-H (`/gate`)**, **Monitor Pembayaran & Rekonsiliasi**, serta **pencegahan overselling/double-booking konkuren (`FOR UPDATE`)**.
 
 ---
 
@@ -50,16 +50,24 @@ Sistem *ticketing* konser **World Tour & Lokal Indonesia** berbasis arsitektur *
   - **Penamaan Kursi Konsisten (World Tour):** Seluruh 10 konser World Tour memakai penamaan kategori bernomor yang selaras dengan denah (`CAT 3 Tribun Atas`, `CAT 2 Tribun Atas`, `CAT 1 Tribun Bawah`, `Tribun Silver`, `VIP ...` — tanpa kontradiksi *standing* vs nomor kursi) serta zona `Lantai Tengah Kiri/Kanan` (`LOWER_BOWL`) pada denah JIS & Stadion Madya.
   - Status kursi real-time dari database: **Tersedia** (warna tier), **Sudah Dibooking** (abu-abu `×`), **Hold Bayar 10 Menit** (amber berikon jam), dan **Dipilih** (putih menyala). Festival & konser lokal memakai kartu kategori simpel dengan stepper jumlah tiket.
 
-- **Checkout & Built-in Payment Gateway (`/checkout/[orderId]`):**
+- **Checkout & Integrasi Midtrans Snap Sandbox (`/checkout/[orderId]`):**
   - Desain **bento layout dual-theme (Warm Obsidian & Warm Cream)** dengan stepper **`1 Pilih Kursi → 2 Pembayaran → 3 E-Ticket`**, CTA utama **Indigo**, quiet zone QR Code & badge logo resmi bank/e-wallet SVG terkunci putih murni (`#FFFFFF`), serta mendukung **multi-tiket (`quantity: 1–4`)** untuk Lokal/Festival (otomatis menerbitkan `N` kode QR unik saat `PAID`).
-  - **Seat & quota hold 10 menit** (`PENDING_PAYMENT`) dengan timer `MM:SS` dan pelepasan otomatis (*auto-expiry* CTE atomik).
-  - Metode pembayaran dengan **logo resmi SVG** (`frontend/public/images/payments/`): **QRIS Instant**, **BCA VA**, **Mandiri VA**, **BNI VA**, **GoPay**, dan **OVO**.
+  - **Seat & quota hold 10 menit** (`PENDING_PAYMENT`) dengan timer `MM:SS`, expiry token Snap diselaraskan ke sisa hold (`< 20` detik ditolak), dan pelepasan otomatis (*auto-expiry* CTE atomik dengan grace buffer 90 detik untuk order Snap yang sedang diproses).
+  - **Integrasi Midtrans Snap Sandbox:** `POST /api/orders/:id/snap-token` (in-flight coalescing & cache reuse), popup `snap.js`, fallback sinkronisasi server-to-server `POST /api/orders/:id/sync`, serta webhook `POST /api/webhooks/midtrans` dengan verifikasi SHA-512 `timingSafeEqual` (mendukung `MIDTRANS_SIGNATURE_SECRET_KEY` Multi-Key) + konfirmasi authoritative Midtrans Status API + transaksi rekonsiliasi atomik idempoten tunggal (`reconcileOrderFromProvider`).
+  - **Tier Gratis (`Rp 0`) & Harga Minimum:** Tier gratis memerlukan login, dibatasi maksimal **2 tiket gratis per akun per event**, kena rate limit, dan diterbitkan langsung `PAID` atomik (`FREE-...`); tier berbayar wajib minimal `Rp 1.000`.
   - E-Ticket QR hanya diterbitkan setelah status order menjadi **`PAID`**. Pesanan yang belum dibayar muncul di banner **Menunggu Pembayaran** pada `/my-tickets` untuk dilanjutkan atau dibatalkan.
 
-- **E-Ticket (`/my-tickets`), Dashboard Promotor (`/admin/dashboard`) & Gate Scanner (`/admin/scan`):**
-  - **E-Ticket (`TicketCard.tsx`):** Dimigrasi penuh ke semantic tokens Warm Obsidian & Warm Cream dengan border/shadow tegas di layar low-contrast, header gelap `#1E1D1B` bertinggi seragam (`line-clamp-1`), **tanpa duplikasi data** (hero atas: skala, status, harga, judul 1 baris, genre; body bawah: tier, jadwal, nomor kursi / akses area, lokasi), tombol **Salin Kode** inline langsung di sebelah UUID di bawah QR (juga di modal `Perbesar QR`), istilah seragam Bahasa Indonesia (`TUR DUNIA`, `SUDAH MASUK`, `PINDAI DI GERBANG`, `Status Masuk`), serta quiet zone QR Code dikunci `#FFFFFF` dengan `fgColor="#1E1D1B"`.
-  - **Dashboard Promotor (`/admin/dashboard`):** **Layout Bento 3-kolom *flush* bergaya Monetra** (`0px` ruang kosong) dengan semantic tokens penuh Warm Obsidian & Warm Cream (CTA Indigo `Tambah`/`Tambah Tier`, tab/filter/rail/tooltip/border kartu terpilih Warm Charcoal/Ink, dan Acid Lime khusus micro-highlight pada bar aktif, ring avatar aktif, progress bar tier, & badge kartu pass): rail ikon dual-pill ringkas di kiri (`sticky`), Row 1 rata bawah (`Kapasitas Konser` + KPI 2×2 + grafik batang 12 bulan interaktif `Alur Penjualan & Jadwal` sejajar dengan panel kanan `Akses Cepat Konser` 6 avatar utuh, Kartu Pass Konser gelap bercahaya lime, form inline `+ Tambah Tier` berlabel `Harga (IDR)` & `Kuota`, dan `Aksi Cepat`), Row 2 grid Bento penuh 3-kolom **`Daftar Konser`**, serta modal glossy frosted **`Buat Konser Baru`** (`Tur Dunia` / `Festival` / `Tiket Lokal`).
-  - **Gate Scanner (`/admin/scan`):** Validasi check-in QR gerbang secara atomik (`VALID → USED`) dalam kartu **Bento `rounded-[24px]`** ber-semantic tokens, viewfinder `.keep-dark` dengan sudut Indigo, tombol `Mulai Kamera` (Warm Ink pill) & `Validasi Tiket` (Indigo CTA), serta placeholder input UUID ringkas tanpa terpotong.
+- **E-Ticket (`/my-tickets`), Konsol Admin Bertingkat (`/admin/dashboard`), Gate Scanner (`/admin/scan`) & Petugas Hari-H (`/gate`):**
+  - **E-Ticket (`TicketCard.tsx`):** Dimigrasi penuh ke semantic tokens Warm Obsidian & Warm Cream dengan border/shadow tegas di layar low-contrast, header gelap `#1E1D1B` bertinggi seragam (`line-clamp-1`), **tanpa duplikasi data**, tombol **Salin Kode** inline langsung di sebelah UUID di bawah QR (juga di modal `Perbesar QR`), istilah seragam Bahasa Indonesia (`TUR DUNIA`, `SUDAH MASUK`, `PINDAI DI GERBANG`, `Status Masuk`), serta quiet zone QR Code dikunci `#FFFFFF` dengan `fgColor="#1E1D1B"`.
+  - **Konsol Admin Adaptif Modular (`/admin/dashboard` + `frontend/src/components/admin/`):** Mempertahankan **Layout Bento 3-kolom *flush* bergaya Monetra** (`0px` ruang kosong) dengan navigasi tab adaptif sesuai peran:
+    - **`SUPER_ADMIN` (Developer — 4 Tab):**
+      1. **Event & Katalog:** Lihat seluruh event, buat event baru sekaligus buatkan akun **Admin Event** khusus dalam 1 form atomik (`CreateEventWithAdminModal.tsx`, mendukung *Generate Password* & *Salin Kredensial* 1× tampil) atau tugaskan ke EO aktif lain, tambah tier, serta **Ganti EO** (`ReassignManagerModal.tsx` → `PATCH /api/events/:id/manager`).
+      2. **Akun Admin Event (`OrganizerAccountsPanel.tsx`):** Daftar seluruh akun `PANITIA`, status `AKTIF`/`NONAKTIF`, **Reset Password**, **Cabut Sesi** (`sessionVersion++`), **Nonaktifkan/Aktifkan** (memutus sesi login EO tanpa mematikan scanner hari-H yang sedang berjalan), serta tombol cepat **Scanner** per event untuk mencabut kode/sesi scanner bila dibutuhkan.
+      3. **Monitor Pembayaran & Rekonsiliasi (`PaymentMonitorPanel.tsx`):** Audit riwayat transaksi lintas seluruh event, breakdown **Total Bruto**, **Hak Penyelenggara (EO)**, **Biaya Layanan Platform**, distribusi kanal (`GoPay`, `QRIS`, `BCA VA`, `Mandiri VA`, `BNI VA`, `OVO`, `Gratis`, `Lainnya/OTHER` 100% rekonsiliasi), tabel aliran dana per event, jejak `providerTransactionId` & `paymentRef` Midtrans, serta filter **Perlu Rekonsiliasi**.
+      4. **Kode Scanner (`ScannerCodesPanel.tsx`):** Buat kode acak `TXF-XXXX-XXXX` (disimpan hash SHA-256, plaintext 1× tampil + tombol salin link `/gate`), atur jendela `startsAt`–`expiresAt` (default H-3 jam s/d H+8 jam, maks 7 hari, tombol cepat `+2 Jam`), batas `maxDevices` (1–200), cabut kode (cascade semua sesi), atau cabut **per perangkat petugas**.
+    - **`PANITIA` (Admin Event — 3 Tab):** Hanya mengakses event yang ditugaskan padanya (`events.managedBy`): **Event Saya** (statistik kuota & tambah tier, tanpa tombol buat event), **Transaksi Event** (hanya nominal **Hak EO `amount`**, metode bayar & status — `adminFee`, `totalAmount`, `grossRevenue`, dan `platformFeeRevenue` dihilangkan sepenuhnya dari DTO), serta **Kode Scanner** khusus event miliknya.
+  - **Halaman Petugas Scan Hari-H (`/gate`, Mobile-First):** Tanpa perlu membuat akun — petugas cukup memasukkan **Kode Akses** (`TXF-XXXX-XXXX`, `autoCapitalize="characters"`, `spellCheck={false}`) dan **Nama Petugas** (tanpa input Gate). Menggunakan HttpOnly cookie terpisah (`tixflow_scanner_token`, `maxAge` 7 hari agar perpanjangan `+2 Jam` tetap hidup) sehingga aman berdampingan dengan akun penonton di HP yang sama, divalidasi `startsAt`–`expiresAt` & status revoke pada **setiap request check-in**, mencatat `checkedInByName` + `scannerSessionId`, dan memakai rate limiter ramah Wi-Fi venue (`gateRedeemRateLimiter` hanya menghitung `401`, `preAuthCheckinRateLimiter` 30 gagal `401`/`403`, dan `checkinActorRateLimiter` 600 req/15 menit per perangkat).
+  - **Gate Scanner Admin (`/admin/scan`):** Validasi check-in QR gerbang secara atomik (`VALID → USED`) untuk `SUPER_ADMIN` dan `PANITIA` (menampilkan nama petugas/admin validator `checkedInByName`).
 
 ---
 
@@ -69,8 +77,9 @@ Sistem *ticketing* konser **World Tour & Lokal Indonesia** berbasis arsitektur *
 - **Typography:** `Barlow Condensed` (display/headline), `DM Sans` (body), `JetBrains Mono` (clock, harga, kursi, UUID)
 - **Backend:** Node.js 22, Express, TypeScript, Zod (validasi input), Swagger UI (`swagger-ui-express`)
 - **Database & ORM:** PostgreSQL 16 + Prisma ORM (SQL migrations, `CHECK (remaining_quota >= 0)`, partial unique indexes)
-- **Security & Auth:** `bcrypt`, `jsonwebtoken` (HTTP-Only Cookie `tixflow_token`), RBAC (`PARTICIPANT` vs `PANITIA`), `helmet`, `express-rate-limit`
-- **Infrastructure:** Multi-stage Docker & Docker Compose (`db`, `backend`, `frontend`)
+- **Security & Auth:** `bcrypt`, `jsonwebtoken` (HTTP-Only Cookie `tixflow_token` + `sessionVersion` DB revocation), opaque SHA-256 device session cookie `tixflow_scanner_token`, 3-tier RBAC (`PARTICIPANT` / `PANITIA` / `SUPER_ADMIN`), `helmet`, `express-rate-limit` (venue-Wi-Fi-safe per-actor check-in limiter), Midtrans SHA-512 `timingSafeEqual` webhook verification.
+- **Payment Gateway:** Midtrans Snap Sandbox (`app.sandbox.midtrans.com` & `api.sandbox.midtrans.com`, Multi-Key `MIDTRANS_SIGNATURE_SECRET_KEY`).
+- **Cloud & Infrastructure:** Vercel (Next.js 15 Frontend + Serverless Express Backend `sin1`) + Neon PostgreSQL 16 (`ap-southeast-1`) + Multi-stage Docker & Docker Compose (`docker-compose.yml` produksi & `docker-compose.dev.yml` lokal).
 
 ---
 
@@ -78,33 +87,41 @@ Sistem *ticketing* konser **World Tour & Lokal Indonesia** berbasis arsitektur *
 
 ```mermaid
 flowchart LR
-    Client["Next.js Frontend (Port 3000)"] -->|"REST API + HTTP-Only JWT Cookie"| API["Express API + Zod + RBAC (Port 4000)"]
-    API -->|"Prisma $transaction + SELECT ... FOR UPDATE"| DB[("PostgreSQL 16 (Port 5432)")]
+    Client["Next.js 15 Frontend (Vercel / :3000)"] -->|"Same-origin /api/* rewrite + HttpOnly Cookies"| API["Express API + Zod + 3-Tier RBAC (Vercel sin1 / :4000)"]
+    API -->|"Prisma $transaction + SELECT ... FOR UPDATE"| DB[("Neon PostgreSQL 16 (ap-southeast-1)")]
+    API <-->|"Snap Token, Core Status API & SHA-512 Webhook"| Midtrans["Midtrans Snap Sandbox"]
+    Gate["Hari-H Gate Staff (/gate)"] -->|"tixflow_scanner_token + X-TixFlow-Actor: scanner"| API
+    Admin["Developer & Admin Event (/admin/dashboard)"] -->|"Events, Organizers, Payments & Scanner Codes"| API
     API -->|"/api/docs"| Swagger["Swagger UI (OpenAPI 3.0.3)"]
-    Checkout["Checkout Gateway (/checkout/:id)"] -->|"POST /api/orders -> /pay or /cancel"| API
-    Scanner["Panitia QR Scanner (/admin/scan)"] -->|"POST /api/tickets/checkin"| API
 ```
 
 ---
 
-## Database Schema (ERD — 5 Tables)
+## Database Schema (ERD — 7 Tables)
 
 ```mermaid
 erDiagram
-    users ||--o{ events : "creates (created_by)"
+    users ||--o{ events : "creates (created_by) & manages (managed_by)"
     users ||--o{ tickets : "owns (user_id)"
     users ||--o{ orders : "places (user_id)"
+    users ||--o{ scanner_access_codes : "creates (created_by)"
     events ||--o{ ticket_tiers : "has (event_id)"
+    events ||--o{ scanner_access_codes : "issues (event_id)"
+    events ||--o{ scanner_sessions : "scopes (event_id)"
+    scanner_access_codes ||--o{ scanner_sessions : "spawns (access_code_id)"
+    scanner_sessions ||--o{ tickets : "audits check-in (scanner_session_id)"
     ticket_tiers ||--o{ tickets : "issues (tier_id)"
     ticket_tiers ||--o{ orders : "holds (tier_id)"
-    tickets ||--o| orders : "issued_from (ticket_id)"
+    orders ||--o{ tickets : "issues (tickets.order_id)"
 
     users {
         uuid id PK
         string name
         string email UK
+        int session_version "auto-incremented by DB trigger"
+        boolean is_active "default true"
         string password_hash
-        enum role "PARTICIPANT | PANITIA"
+        enum role "PARTICIPANT | PANITIA | SUPER_ADMIN"
         datetime created_at
     }
 
@@ -115,13 +132,14 @@ erDiagram
         datetime event_date
         string location
         uuid created_by FK
+        uuid managed_by FK "nullable, Admin Event owner"
     }
 
     ticket_tiers {
         uuid id PK
         uuid event_id FK
         string name
-        int price
+        int price "0 (free) or >= 1000"
         int total_quota
         int remaining_quota "CHECK (remaining_quota >= 0)"
     }
@@ -131,6 +149,7 @@ erDiagram
         string order_code UK "TXF-XXXXXXXX"
         uuid user_id FK
         uuid tier_id FK
+        string idempotency_key "UNIQUE (user_id, idempotency_key)"
         string seat_number "nullable, partial UK while PENDING_PAYMENT"
         int quantity "default 1 (1-4 non-seated)"
         int amount
@@ -138,10 +157,15 @@ erDiagram
         int total_amount
         enum payment_method "QRIS | VA_BCA | VA_MANDIRI | VA_BNI | GOPAY | OVO"
         string payment_ref
+        string snap_token
+        string provider_transaction_id "partial UK"
+        string provider_status
+        string provider_payment_type
+        text reconciliation_note
         enum status "PENDING_PAYMENT | PAID | EXPIRED | CANCELLED"
         datetime expires_at "10-min seat hold"
         datetime paid_at
-        uuid ticket_id FK "nullable UK"
+        uuid ticket_id FK "legacy first ticket UK"
         datetime created_at
     }
 
@@ -150,9 +174,37 @@ erDiagram
         string ticket_code UK "UUID v4 QR payload"
         uuid user_id FK
         uuid tier_id FK
+        uuid order_id FK "nullable, ON DELETE RESTRICT"
         string seat_number "nullable, partial UK while active"
         enum status "VALID | USED | CANCELLED"
         datetime checked_in_at
+        string checked_in_by_name "staff or admin name"
+        uuid scanner_session_id FK "nullable"
+        datetime created_at
+    }
+
+    scanner_access_codes {
+        uuid id PK
+        uuid event_id FK
+        uuid created_by FK
+        string code_hash UK "SHA-256 hex of TXF-XXXX-XXXX"
+        string code_hint "masked display e.g. TXF-••••-9P4Q"
+        string label
+        datetime starts_at
+        datetime expires_at "CHECK (expires_at > starts_at)"
+        int max_devices "CHECK (1..200)"
+        datetime revoked_at
+        datetime created_at
+    }
+
+    scanner_sessions {
+        uuid id PK
+        uuid access_code_id FK
+        uuid event_id FK
+        string staff_name "nama petugas hari-H"
+        string token_hash UK "SHA-256 hex of cookie token"
+        datetime revoked_at
+        datetime last_used_at
         datetime created_at
     }
 ```
@@ -180,7 +232,8 @@ erDiagram
    - Memproses tiap tier dalam transaksi terpisah dengan urutan lock `event → tier` lalu CTE tunggal berbasis `clock_timestamp()` (`UPDATE orders ... WHERE status = 'PENDING_PAYMENT' AND expires_at <= clock_timestamp() RETURNING quantity` + `SUM(quantity)`) agar request paralel tidak pernah menaikkan `remaining_quota` dua kali.
 
 3. **Atomic Event-Scoped Check-in (`POST /api/tickets/checkin`):**
-   - Mengunci baris event pemilik (`FOR UPDATE OF e`) lalu menjalankan `prisma.ticket.updateMany({ where: { ticketCode, status: 'VALID', tier: { event: { createdBy } } }, data: { status: 'USED', checkedInAt } })`. Satu QR Code hanya lolos scan 1 kali (`200 OK`), scan paralel kedua ditolak (`409 Conflict`), dan tiket milik event panitia lain ditolak `404` tanpa membocorkan status atau data peserta.
+   - Mendukung 3 aktor validasi (`SUPER_ADMIN` lintas event, `PANITIA` terikat `events.managed_by`, dan petugas `/gate` terikat `scanner_sessions.event_id` yang divalidasi `startsAt`–`expiresAt` & status revoke di setiap request) dengan limiter ramah Wi-Fi venue (`preAuthCheckinRateLimiter` + `checkinActorRateLimiter` per perangkat/user).
+   - Mengunci baris event (`FOR UPDATE OF e`) lalu menjalankan `prisma.ticket.updateMany({ where: { ticketCode, status: 'VALID', ...scope }, data: { status: 'USED', checkedInAt, checkedInByName, scannerSessionId } })`. Satu QR Code hanya lolos scan 1 kali (`200 OK`), scan paralel kedua ditolak (`409 Conflict`), dan tiket milik event lain ditolak `404` tanpa membocorkan status atau data peserta.
 
 ---
 
@@ -267,11 +320,13 @@ Startup container tidak lagi menjalankan seed secara otomatis. Untuk mengisi dat
 | `PARTICIPANT` | `peserta@tixflow.test` | `Peserta123!` | Akun penonton untuk tes booking, checkout & E-Ticket |
 | `PARTICIPANT` | `audience@tixflow.test` | `Audience123!` | Akun latar belakang pemilik `429` kursi demo ter-booking di 10 stadion World Tour |
 
-### Catatan Pengembangan
+### Catatan Pengembangan & Roadmap Berikutnya
+- **Status Uji Otomatis Terbaru:** Backend **144/144 test Vitest lulus** (14 file test mencakup keamanan pembayaran, kursi stadion, idempotensi, Midtrans Snap, RBAC 3 tingkat, Monitor Pembayaran, dan Gate Scanner), `tsc --noEmit` & `next build` (11/11 rute termasuk `/gate`) lulus bersih, dan scan UTF-8 ketat (`112` file) 0 error.
+- **Fase Berikutnya — Perbaikan Tampilan Mobile (`390×844`):** Audit visual mobile lengkap (P0–P3 untuk `/`, `/events/[id]`, `/admin/dashboard`, `/admin/scan`, `/checkout`) sudah didokumentasikan di [docs/mobile.md](docs/mobile.md) dan siap dieksekusi setelah tes kamera `/gate` di HP.
 - **Jangan** jalankan `npm run build` di `frontend/` saat `next dev` sedang berjalan (bisa menimpa `.next/` dan menyebabkan 404 CSS/JS). Gunakan `npm run typecheck` selama pengembangan.
 - Setelah mengubah `tailwind.config.ts`, restart `next dev`.
-- Selalu akses frontend melalui **`http://localhost:3000`** (bukan `127.0.0.1:3000`) agar sesuai dengan `CORS_ORIGIN` backend. Jika Chrome menyimpan cache chunk dev lama dari proyek Next.js lain pada port `3000`, tekan **`Ctrl+Shift+R`**.
-- Detail riwayat perubahan & konteks teknis tersimpan di [docs/HANDOFF.md](docs/HANDOFF.md).
+- Selalu akses frontend lokal melalui **`http://localhost:3000`** (bukan `127.0.0.1:3000`) agar sesuai dengan `CORS_ORIGIN` backend. Jika Chrome menyimpan cache chunk dev lama dari proyek Next.js lain pada port `3000`, tekan **`Ctrl+Shift+R`**.
+- Detail riwayat perubahan & spesifikasi desain tersimpan di [docs/HANDOFF.md](docs/HANDOFF.md) dan `docs/superpowers/specs/`.
 
 ---
 
