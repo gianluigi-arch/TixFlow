@@ -30,13 +30,24 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   try {
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, email: true, role: true, sessionVersion: true },
+      select: { id: true, name: true, email: true, role: true, sessionVersion: true, isActive: true },
     });
-    if (!user || user.sessionVersion !== payload.sessionVersion || user.role !== payload.role) {
+    if (
+      !user ||
+      user.isActive === false ||
+      user.sessionVersion !== payload.sessionVersion ||
+      user.role !== payload.role
+    ) {
       next(new AppError(401, 'Session revoked. Please sign in again.'));
       return;
     }
-    req.user = { userId: user.id, email: user.email, role: user.role, sessionVersion: user.sessionVersion };
+    req.user = {
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      sessionVersion: user.sessionVersion,
+    };
     next();
   } catch (err) {
     // Database failures must not fall back to trusting JWT claims.

@@ -17,7 +17,7 @@ describe('Event-scoped staff access', () => {
     db.$transaction.mockImplementation(async fn => fn(db));
     db.user.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, role: 'PANITIA', email: 'staff@example.test', sessionVersion: 0 }));
     db.order.findMany.mockResolvedValue([]); db.event.findMany.mockResolvedValue([]);
-    db.event.findUnique.mockResolvedValue({ id: eventId, createdBy: owner, title: 'Local concert', ticketTiers: [] });
+    db.event.findUnique.mockResolvedValue({ id: eventId, createdBy: owner, managedBy: owner, title: 'Local concert', ticketTiers: [] });
   });
   it('requires auth and the staff role for managed listing', async () => {
     expect((await request(app).get('/api/events/managed')).status).toBe(401);
@@ -26,7 +26,7 @@ describe('Event-scoped staff access', () => {
   });
   it('filters managed events in the database but leaves public catalog available', async () => {
     expect((await request(app).get('/api/events/managed').set('Cookie', cookie(owner))).status).toBe(200);
-    expect(db.event.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { createdBy: owner } }));
+    expect(db.event.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { managedBy: owner } }));
     expect((await request(app).get('/api/events')).status).toBe(200);
     expect(db.event.findMany.mock.lastCall?.[0].where).toBeUndefined();
   });

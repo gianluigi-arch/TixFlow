@@ -32,6 +32,7 @@ import { AUTH_COOKIE_NAME, signAuthToken } from '../src/utils/jwt';
 
 const SAMPLE_USER_ID = '11111111-1111-4111-8111-111111111111';
 const SAMPLE_PANITIA_ID = '22222222-2222-4222-8222-222222222222';
+const SAMPLE_SUPER_ADMIN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SAMPLE_EVENT_ID = '33333333-3333-4333-8333-333333333333';
 const SAMPLE_TIER_ID = '44444444-4444-4444-8444-444444444444';
 
@@ -48,8 +49,17 @@ describe('TixFlow Phase 2 API', () => {
     mockPrisma.order.findMany.mockResolvedValue([]);
     mockPrisma.$transaction.mockImplementation(async (fn) => fn(mockPrisma));
     mockPrisma.user.findUnique.mockImplementation(async ({ where }) => ({
-      id: where.id, email: 'budi@kampus.ac.id', sessionVersion: 0,
-      role: where.id === SAMPLE_PANITIA_ID ? Role.PANITIA : Role.PARTICIPANT,
+      id: where.id,
+      name: 'Sample User',
+      email: 'budi@kampus.ac.id',
+      sessionVersion: 0,
+      isActive: true,
+      role:
+        where.id === SAMPLE_SUPER_ADMIN_ID
+          ? Role.SUPER_ADMIN
+          : where.id === SAMPLE_PANITIA_ID
+            ? Role.PANITIA
+            : Role.PARTICIPANT,
     }));
   });
 
@@ -120,6 +130,7 @@ describe('TixFlow Phase 2 API', () => {
         name: 'Budi Santoso',
         email: 'budi@kampus.ac.id',
         role: Role.PARTICIPANT,
+        isActive: true,
         createdAt: now,
       });
 
@@ -137,6 +148,7 @@ describe('TixFlow Phase 2 API', () => {
         name: 'Budi Santoso',
         email: 'budi@kampus.ac.id',
         role: Role.PARTICIPANT,
+        isActive: true,
         createdAt: now.toISOString(),
       });
       expect(res.body.data.user.passwordHash).toBeUndefined();
@@ -216,6 +228,7 @@ describe('TixFlow Phase 2 API', () => {
         name: 'Budi Santoso',
         email: 'budi@kampus.ac.id',
         role: Role.PARTICIPANT,
+        isActive: true,
         createdAt: now.toISOString(),
       });
       expect(res.body.data.user.passwordHash).toBeUndefined();
@@ -346,16 +359,16 @@ describe('TixFlow Phase 2 API', () => {
       expect(forbiddenRes.body.message).toBe('Forbidden: insufficient permissions');
     });
 
-    it('POST /api/events validates body (400) and creates event (201) for PANITIA', async () => {
-      const panitiaToken = signAuthToken({
-        userId: SAMPLE_PANITIA_ID,
-        email: 'panitia@kampus.ac.id',
-        role: Role.PANITIA,
+    it('POST /api/events validates body (400) and creates event (201) for SUPER_ADMIN', async () => {
+      const superAdminToken = signAuthToken({
+        userId: SAMPLE_SUPER_ADMIN_ID,
+        email: 'dev@kampus.ac.id',
+        role: Role.SUPER_ADMIN,
       });
 
       const invalidRes = await request(app)
         .post('/api/events')
-        .set('Cookie', `${AUTH_COOKIE_NAME}=${panitiaToken}`)
+        .set('Cookie', `${AUTH_COOKIE_NAME}=${superAdminToken}`)
         .send({
           title: 'Hi',
           description: 'short',
@@ -371,19 +384,22 @@ describe('TixFlow Phase 2 API', () => {
         description: 'Annual campus engineering summit.',
         eventDate: new Date('2026-12-10T09:00:00.000Z'),
         location: 'Auditorium A',
-        createdBy: SAMPLE_PANITIA_ID,
-        creator: { id: SAMPLE_PANITIA_ID, name: 'Panitia BEM', email: 'panitia@kampus.ac.id' },
+        createdBy: SAMPLE_SUPER_ADMIN_ID,
+        managedBy: SAMPLE_PANITIA_ID,
+        creator: { id: SAMPLE_SUPER_ADMIN_ID, name: 'Developer', email: 'dev@kampus.ac.id' },
+        manager: { id: SAMPLE_PANITIA_ID, name: 'Panitia BEM', email: 'panitia@kampus.ac.id', isActive: true },
         ticketTiers: [],
       });
 
       const validRes = await request(app)
         .post('/api/events')
-        .set('Cookie', `${AUTH_COOKIE_NAME}=${panitiaToken}`)
+        .set('Cookie', `${AUTH_COOKIE_NAME}=${superAdminToken}`)
         .send({
           title: 'TechFest 2026',
           description: 'Annual campus engineering summit.',
           eventDate: '2026-12-10T09:00:00.000Z',
           location: 'Auditorium A',
+          managedByUserId: SAMPLE_PANITIA_ID,
         });
 
       expect(validRes.status).toBe(201);
@@ -391,7 +407,8 @@ describe('TixFlow Phase 2 API', () => {
       expect(mockPrisma.event.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            createdBy: SAMPLE_PANITIA_ID,
+            createdBy: SAMPLE_SUPER_ADMIN_ID,
+            managedBy: SAMPLE_PANITIA_ID,
             eventDate: expect.any(Date),
           }),
         }),
@@ -434,7 +451,13 @@ describe('TixFlow Phase 2 API', () => {
         .send({ name: 'VIP', price: 100000, totalQuota: 20 });
       expect(missingEventRes.status).toBe(404);
 
-      mockPrisma.event.findUnique.mockResolvedValue({ id: SAMPLE_EVENT_ID, createdBy: SAMPLE_PANITIA_ID, title: 'Local concert', ticketTiers: [] });
+      mockPrisma.event.findUnique.mockResolvedValue({
+        id: SAMPLE_EVENT_ID,
+        createdBy: SAMPLE_SUPER_ADMIN_ID,
+        managedBy: SAMPLE_PANITIA_ID,
+        title: 'Local concert',
+        ticketTiers: [],
+      });
       mockPrisma.ticketTier.create.mockResolvedValue({
         id: SAMPLE_TIER_ID,
         eventId: SAMPLE_EVENT_ID,

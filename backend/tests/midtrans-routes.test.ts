@@ -59,6 +59,7 @@ describe('Tier price rules & atomic capped free-tier issuance', () => {
     db.event.findUnique.mockResolvedValue({
       id: eventId,
       createdBy: staffId,
+      managedBy: staffId,
       title: 'Tulus — Tur Manusia Lokal',
       location: 'Bandung',
       ticketTiers: [],

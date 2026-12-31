@@ -18,6 +18,7 @@ const publicUserSelect = {
   name: true,
   email: true,
   role: true,
+  isActive: true,
   createdAt: true,
 } as const;
 
@@ -100,11 +101,16 @@ export async function login(
       throw new AppError(401, 'Invalid email or password');
     }
 
+    if (userRecord.isActive === false) {
+      throw new AppError(403, 'Akun Anda telah dinonaktifkan. Hubungi Developer.');
+    }
+
     const user = {
       id: userRecord.id,
       name: userRecord.name,
       email: userRecord.email,
       role: userRecord.role,
+      isActive: userRecord.isActive ?? true,
       createdAt: userRecord.createdAt,
     };
 
