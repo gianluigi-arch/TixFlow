@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseEnvironment } from '../src/config/envSchema';
 import { env } from '../src/config/env';
 import { getAuthCookieOptions, getClearCookieOptions } from '../src/utils/jwt';
-import { productionOrigin } from '../src/middlewares/productionOrigin';
+import { isGateAllowedPath, productionOrigin } from '../src/middlewares/productionOrigin';
 import { Request, Response } from 'express';
 import request from 'supertest';
 import app from '../src/app';
@@ -67,6 +67,20 @@ describe('Production configuration guardrails', () => {
       parseEnvironment({ ...production, TRUST_PROXY_HOPS: '1', TRUST_PROXY_CIDRS: '127.0.0.1/32' }),
     ).toThrow();
   });
+  it('validates optional GATE_ORIGIN and normalizes empty values to undefined', () => {
+    expect(parseEnvironment({ ...production, GATE_ORIGIN: '' }).GATE_ORIGIN).toBeUndefined();
+    expect(parseEnvironment({ ...production, GATE_ORIGIN: '   ' }).GATE_ORIGIN).toBeUndefined();
+    expect(parseEnvironment({ ...production, GATE_ORIGIN: 'https://gate.example.com' }).GATE_ORIGIN).toBe('https://gate.example.com');
+    expect(parseEnvironment({
+      NODE_ENV: 'development',
+      JWT_SECRET: 'development-only-secret',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost/test',
+      GATE_ORIGIN: 'http://localhost:3001',
+    }).GATE_ORIGIN).toBe('http://localhost:3001');
+    for (const bad of ['http://localhost:3001', '*', 'https://gate.example.com/path', 'https://gate.example.com/', 'https://*.example.com']) {
+      expect(() => parseEnvironment({ ...production, GATE_ORIGIN: bad })).toThrow();
+    }
+  });
 });
 describe('Production cookie and Origin enforcement', () => {
   const saved = { ...env };
@@ -78,7 +92,7 @@ describe('Production cookie and Origin enforcement', () => {
   it.each([undefined, 'https://attacker.example.com', 'null'])('rejects a production write from %s', (origin) => {
     env.NODE_ENV = 'production'; env.CORS_ORIGIN = production.CORS_ORIGIN;
     const next = vi.fn();
-    productionOrigin({ method: 'POST', get: () => origin } as unknown as Request, {} as Response, next);
+    productionOrigin({ method: 'POST', originalUrl: '/api/auth/logout', path: '/api/auth/logout', get: () => origin } as unknown as Request, {} as Response, next);
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }));
   });
   it('enforces Origin on real Express routes and keeps health accessible', async () => {
@@ -92,9 +106,32 @@ describe('Production cookie and Origin enforcement', () => {
   });
   it('allows the configured frontend and read-only health checks', () => {
     env.NODE_ENV = 'production'; env.CORS_ORIGIN = production.CORS_ORIGIN;
-    for (const req of [{ method: 'POST', get: () => production.CORS_ORIGIN }, { method: 'GET', get: () => undefined }]) {
+    for (const req of [{ method: 'POST', originalUrl: '/api/orders', get: () => production.CORS_ORIGIN }, { method: 'GET', originalUrl: '/api/health', get: () => undefined }]) {
       const next = vi.fn(); productionOrigin(req as unknown as Request, {} as Response, next);
       expect(next).toHaveBeenCalledWith();
     }
+  });
+  it('isolates GATE_ORIGIN strictly to gate and check-in endpoints', async () => {
+    const gateOrigin = 'https://gate.example.com';
+    env.NODE_ENV = 'production';
+    env.CORS_ORIGIN = production.CORS_ORIGIN;
+    env.GATE_ORIGIN = gateOrigin;
+
+    expect(isGateAllowedPath('/api/gate/redeem')).toBe(true);
+    expect(isGateAllowedPath('/api/gate/logout?from=mobile')).toBe(true);
+    expect(isGateAllowedPath('/api/tickets/checkin')).toBe(true);
+    for (const denied of ['/api/auth/logout', '/api/orders', '/api/admin/organizers', '/api/gate/../auth/logout', '/api/gate-evil', '/api/tickets/checkin-other', '/api/gate//redeem']) {
+      expect(isGateAllowedPath(denied)).toBe(false);
+      const next = vi.fn();
+      productionOrigin({ method: 'POST', originalUrl: denied, path: denied, get: () => gateOrigin } as unknown as Request, {} as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }));
+    }
+
+    const gateLogout = await request(app).post('/api/gate/logout').set('Origin', gateOrigin);
+    expect(gateLogout.status).toBe(200);
+    expect(gateLogout.headers['access-control-allow-origin']).toBe(gateOrigin);
+
+    const authLogoutFromGate = await request(app).post('/api/auth/logout').set('Origin', gateOrigin);
+    expect(authLogoutFromGate.status).toBe(403);
   });
 });

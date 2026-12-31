@@ -27,6 +27,10 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   JWT_EXPIRES_IN: z.string().regex(/^[1-9]\d*[smhd]$/, 'Use a positive duration with s/m/h/d units').default('7d'),
   CORS_ORIGIN: z.string().refine(exactOrigin, 'CORS_ORIGIN must be one exact HTTP(S) origin, without path or wildcard').default('http://localhost:3000'),
+  GATE_ORIGIN: z.preprocess(
+    value => (typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value),
+    z.string().refine(exactOrigin, 'GATE_ORIGIN must be one exact HTTP(S) origin, without path or wildcard').optional(),
+  ),
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   TRUST_PROXY_CIDRS: z.string().default('').transform(value => value.split(',').map(v => v.trim()).filter(Boolean))
     .refine(values => values.every(validProxy), 'TRUST_PROXY_CIDRS must contain explicit IPs/CIDRs; wildcard trust is forbidden'),
@@ -56,6 +60,7 @@ const envSchema = z.object({
     issue('JWT_SECRET', 'Production requires a unique secret of at least 32 characters, without demo placeholders');
   }
   if (!config.CORS_ORIGIN.startsWith('https://')) issue('CORS_ORIGIN', 'Production requires an HTTPS frontend origin');
+  if (config.GATE_ORIGIN && !config.GATE_ORIGIN.startsWith('https://')) issue('GATE_ORIGIN', 'Production requires an HTTPS gate origin');
   if (config.COOKIE_SECURE === 'false') issue('COOKIE_SECURE', 'Secure cookies cannot be disabled in production');
   if (config.PAYMENT_SIMULATION === 'true') issue('PAYMENT_SIMULATION', 'Payment simulation is forbidden in production');
   if (config.ALLOW_DEMO_SEED === 'true') issue('ALLOW_DEMO_SEED', 'Demo seed is forbidden in production');

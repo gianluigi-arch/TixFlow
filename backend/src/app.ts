@@ -33,7 +33,13 @@ export function createApp(): Application {
 
   app.use(
     cors({
-      origin: env.CORS_ORIGIN,
+      origin: (origin, callback) => {
+        if (!origin || origin === env.CORS_ORIGIN || (env.GATE_ORIGIN && origin === env.GATE_ORIGIN)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     }),
   );
