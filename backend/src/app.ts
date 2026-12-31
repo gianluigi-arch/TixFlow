@@ -7,13 +7,21 @@ import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './docs/swagger';
+import { checkinTicket } from './controllers/ticket.controller';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
+import {
+  authenticateCheckinActor,
+  checkinActorRateLimiter,
+} from './middlewares/scannerAuth';
+import { validateRequest } from './middlewares/validate';
 import adminRoutes from './routes/admin.routes';
 import authRoutes from './routes/auth.routes';
 import eventRoutes from './routes/event.routes';
+import gateRoutes from './routes/gate.routes';
 import orderRoutes from './routes/order.routes';
 import ticketRoutes from './routes/ticket.routes';
 import webhookRoutes from './routes/webhook.routes';
+import { checkinTicketSchema } from './schemas/ticket.schema';
 
 export function createApp(): Application {
   const app = express();
@@ -48,6 +56,17 @@ export function createApp(): Application {
   // mount before productionOrigin and authenticate via provider cryptographic signature.
   app.use('/api/webhooks', webhookRoutes);
 
+  // Venue-safe check-in: mounted outside IP-based globalRateLimiter so 20+ gate staff
+  // sharing one venue Wi-Fi/NAT IP are rate-limited per device/user instead of per IP.
+  app.post(
+    '/api/tickets/checkin',
+    productionOrigin,
+    authenticateCheckinActor,
+    checkinActorRateLimiter,
+    validateRequest(checkinTicketSchema),
+    checkinTicket,
+  );
+
   const globalRateLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 300,
@@ -71,6 +90,7 @@ export function createApp(): Application {
   app.use('/api/admin', adminRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/events', eventRoutes);
+  app.use('/api/gate', gateRoutes);
   app.use('/api/orders', orderRoutes);
   app.use('/api/tickets', ticketRoutes);
 

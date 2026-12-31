@@ -61,7 +61,11 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPrisma.user.findUnique.mockImplementation(async ({ where }) => ({
-      id: where.id, email: 'budi@kampus.ac.id', sessionVersion: 0,
+      id: where.id,
+      name: where.id === PANITIA_ID ? 'Panitia BEM' : 'Budi Santoso',
+      email: 'budi@kampus.ac.id',
+      sessionVersion: 0,
+      isActive: true,
       role: where.id === PANITIA_ID ? Role.PANITIA : Role.PARTICIPANT,
     }));
     mockPrisma.$transaction.mockImplementation(
@@ -236,12 +240,13 @@ describe('TixFlow Phase 3 API (Tickets & Check-in)', () => {
       expect(mockPrisma.ticket.updateMany).toHaveBeenCalledWith({
         where: {
           ticketCode: TICKET_CODE,
-          tier: { event: { createdBy: PANITIA_ID } },
+          tier: { event: { managedBy: PANITIA_ID } },
           status: TicketStatus.VALID,
         },
         data: {
           status: TicketStatus.USED,
           checkedInAt: expect.any(Date),
+          checkedInByName: 'Panitia BEM',
         },
       });
     });

@@ -42,7 +42,7 @@ describe('Event-scoped staff access', () => {
     db.ticket.updateMany.mockResolvedValue({ count: 0 }); db.ticket.findFirst.mockResolvedValue(null);
     const response = await request(app).post('/api/tickets/checkin').set('Cookie', cookie(outsider)).send({ ticketCode: code });
     expect(response.status).toBe(404); expect(response.body.data).toBeUndefined();
-    expect(db.ticket.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ticketCode: code, status: 'VALID', tier: { event: { createdBy: outsider } } } }));
-    expect(db.ticket.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { ticketCode: code, tier: { event: { createdBy: outsider } } } }));
+    expect(db.ticket.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ticketCode: code, status: 'VALID', tier: { event: { managedBy: outsider } } } }));
+    expect(db.ticket.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { ticketCode: code, tier: { event: { managedBy: outsider } } } }));
   });
 });

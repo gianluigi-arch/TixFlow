@@ -58,17 +58,35 @@ export async function checkinTicket(
   next: NextFunction,
 ): Promise<void> {
   try {
-    if (!req.user) throw new AppError(401, 'Authentication required');
-    const eventScope = { tier: { event: { createdBy: req.user.userId } } };
+    const actor = req.checkinActor;
+    if (!actor) throw new AppError(401, 'Authentication required');
+
     const { ticketCode } = req.body as { ticketCode: string };
     const checkedInAt = new Date();
 
-    const userId = req.user.userId;
+    const eventScope =
+      actor.type === 'SCANNER'
+        ? { tier: { eventId: actor.eventId } }
+        : actor.type === 'PANITIA'
+          ? { tier: { event: { managedBy: actor.userId } } }
+          : {};
+
     const ticket = await transactionWithRetry(prisma, async (tx) => {
-      // Keep ownership stable through the scan, in event-before-ticket lock order.
-      await tx.$queryRaw`SELECT e.id FROM events e
-        JOIN ticket_tiers tt ON tt.event_id = e.id JOIN tickets t ON t.tier_id = tt.id
-        WHERE t.ticket_code = ${ticketCode} AND e.created_by = ${userId}::uuid FOR UPDATE OF e`;
+      // Keep event ownership/scope stable through the scan, in event-before-ticket lock order.
+      if (actor.type === 'SCANNER') {
+        await tx.$queryRaw`SELECT e.id FROM events e
+          JOIN ticket_tiers tt ON tt.event_id = e.id JOIN tickets t ON t.tier_id = tt.id
+          WHERE t.ticket_code = ${ticketCode} AND e.id = ${actor.eventId}::uuid FOR UPDATE OF e`;
+      } else if (actor.type === 'PANITIA') {
+        await tx.$queryRaw`SELECT e.id FROM events e
+          JOIN ticket_tiers tt ON tt.event_id = e.id JOIN tickets t ON t.tier_id = tt.id
+          WHERE t.ticket_code = ${ticketCode} AND e.managed_by = ${actor.userId}::uuid FOR UPDATE OF e`;
+      } else {
+        await tx.$queryRaw`SELECT e.id FROM events e
+          JOIN ticket_tiers tt ON tt.event_id = e.id JOIN tickets t ON t.tier_id = tt.id
+          WHERE t.ticket_code = ${ticketCode} FOR UPDATE OF e`;
+      }
+
       // Atomic status transition guarantees only one concurrent scan succeeds
       const updateResult = await tx.ticket.updateMany({
         where: {
@@ -79,25 +97,34 @@ export async function checkinTicket(
         data: {
           status: TicketStatus.USED,
           checkedInAt,
+          checkedInByName: actor.actorName,
+          ...(actor.type === 'SCANNER' ? { scannerSessionId: actor.sessionId } : {}),
         },
       });
-  
+
       if (updateResult.count === 0) {
         const existing = await tx.ticket.findFirst({
           where: { ticketCode, ...eventScope },
           select: { status: true },
         });
-  
+
         if (existing?.status === TicketStatus.USED) {
           throw new AppError(409, 'Ticket already used');
         }
         if (existing?.status === TicketStatus.CANCELLED) {
           throw new AppError(409, 'Ticket is cancelled');
         }
-  
+
         throw new AppError(404, 'Tiket tidak ditemukan atau bukan milik event Anda.');
       }
-  
+
+      if (actor.type === 'SCANNER') {
+        await tx.scannerSession.update({
+          where: { id: actor.sessionId },
+          data: { lastUsedAt: checkedInAt },
+        });
+      }
+
       const checkedTicket = await tx.ticket.findFirst({
         where: { ticketCode, ...eventScope },
         include: {
@@ -122,7 +149,7 @@ export async function checkinTicket(
           },
         },
       });
-  
+
       if (!checkedTicket) throw new AppError(404, 'Tiket tidak ditemukan atau bukan milik event Anda.');
       return checkedTicket;
     });

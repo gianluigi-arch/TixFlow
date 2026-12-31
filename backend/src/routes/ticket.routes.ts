@@ -2,15 +2,11 @@ import { Role } from '@prisma/client';
 import { Router } from 'express';
 import {
   bookTicket,
-  checkinTicket,
   getMyTickets,
 } from '../controllers/ticket.controller';
 import { authenticate, authorizeRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validate';
-import {
-  bookTicketSchema,
-  checkinTicketSchema,
-} from '../schemas/ticket.schema';
+import { bookTicketSchema } from '../schemas/ticket.schema';
 
 const router = Router();
 
@@ -27,14 +23,6 @@ router.get(
   authenticate,
   authorizeRole(Role.PARTICIPANT),
   getMyTickets,
-);
-
-router.post(
-  '/checkin',
-  authenticate,
-  authorizeRole(Role.PANITIA),
-  validateRequest(checkinTicketSchema),
-  checkinTicket,
 );
 
 export default router;
