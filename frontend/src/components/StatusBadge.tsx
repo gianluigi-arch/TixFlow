@@ -71,11 +71,20 @@ export function QuotaBadge({
 }
 
 export function RoleBadge({ role }: { role: Role }) {
+  if (role === 'SUPER_ADMIN') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-brand)] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--accent-brand-ink)]">
+        <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+        DEVELOPER
+      </span>
+    );
+  }
+
   if (role === 'PANITIA') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--status-warning-text)]">
         <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-        PANITIA
+        ADMIN EVENT
       </span>
     );
   }
@@ -83,7 +92,7 @@ export function RoleBadge({ role }: { role: Role }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary-subtle)] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent-primary-ink)]">
       <UserCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-      PARTICIPANT
+      PENONTON
     </span>
   );
 }

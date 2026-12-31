@@ -245,9 +245,18 @@ export function RoleGuardNotice({
   redirectPath,
 }: {
   mode: 'unauthenticated' | 'forbidden';
-  requiredRole: Role;
+  requiredRole: Role | 'ADMIN';
   redirectPath: string;
 }) {
+  const roleLabel =
+    requiredRole === 'ADMIN'
+      ? 'Developer / Admin Event'
+      : requiredRole === 'SUPER_ADMIN'
+        ? 'Developer (Super Admin)'
+        : requiredRole === 'PANITIA'
+          ? 'Admin Event'
+          : 'Penonton';
+
   if (mode === 'unauthenticated') {
     return (
       <div className="mx-auto max-w-lg rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center shadow-[var(--shadow-card)]">
@@ -259,7 +268,7 @@ export function RoleGuardNotice({
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           Silakan masuk dengan akun{' '}
-          <strong className="text-[var(--text-primary)]">{requiredRole}</strong>{' '}
+          <strong className="text-[var(--text-primary)]">{roleLabel}</strong>{' '}
           untuk mengakses halaman ini.
         </p>
         <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
@@ -293,7 +302,7 @@ export function RoleGuardNotice({
       </h1>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
         Halaman ini hanya tersedia untuk peran{' '}
-        <strong className="text-[var(--text-primary)]">{requiredRole}</strong>.
+        <strong className="text-[var(--text-primary)]">{roleLabel}</strong>.
         Akun Anda saat ini tidak memiliki izin untuk membuka halaman ini.
       </p>
       <div className="mt-6">

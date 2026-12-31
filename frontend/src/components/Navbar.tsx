@@ -118,13 +118,13 @@ export function Navbar() {
       href: '/admin/dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard,
-      show: user?.role === 'PANITIA',
+      show: user?.role === 'PANITIA' || user?.role === 'SUPER_ADMIN',
     },
     {
       href: '/admin/scan',
       label: 'Scan QR',
       icon: QrCode,
-      show: user?.role === 'PANITIA',
+      show: user?.role === 'PANITIA' || user?.role === 'SUPER_ADMIN',
     },
   ].filter((item) => item.show);
 
@@ -274,12 +274,18 @@ export function Navbar() {
                           <span
                             aria-hidden="true"
                             className={`h-1.5 w-1.5 rounded-full ${
-                              user.role === 'PANITIA'
-                                ? 'bg-amber-400'
-                                : 'bg-[var(--accent-primary)]'
+                              user.role === 'SUPER_ADMIN'
+                                ? 'bg-[var(--accent-brand)]'
+                                : user.role === 'PANITIA'
+                                  ? 'bg-amber-400'
+                                  : 'bg-[var(--accent-primary)]'
                             }`}
                           />
-                          {user.role === 'PANITIA' ? 'Panitia' : 'Peserta'}
+                          {user.role === 'SUPER_ADMIN'
+                            ? 'Developer'
+                            : user.role === 'PANITIA'
+                              ? 'Admin Event'
+                              : 'Peserta'}
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
@@ -327,7 +333,7 @@ export function Navbar() {
                               />
                             </Link>
 
-                            {user.role === 'PANITIA' ? (
+                            {user.role === 'PANITIA' || user.role === 'SUPER_ADMIN' ? (
                               <>
                                 <Link
                                   role="menuitem"
@@ -337,7 +343,11 @@ export function Navbar() {
                                     pathname.startsWith('/admin/dashboard'),
                                   )}
                                 >
-                                  <span>Dashboard Promotor</span>
+                                  <span>
+                                    {user.role === 'SUPER_ADMIN'
+                                      ? 'Developer Console'
+                                      : 'Dashboard Event'}
+                                  </span>
                                   <LayoutDashboard
                                     className={`h-[18px] w-[18px] transition-colors ${iconCls(
                                       pathname.startsWith('/admin/dashboard'),

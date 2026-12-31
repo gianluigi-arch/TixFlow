@@ -1,11 +1,19 @@
 import type {
+  AdminPaymentItem,
+  AdminPaymentSummary,
   ApiErrorPayload,
   BookedSeatItem,
   EventItem,
   FieldValidationError,
+  GateSessionInfo,
   HeldSeatItem,
   OrderItem,
+  OrderStatus,
+  OrganizerAccountItem,
+  PaymentChannel,
   PaymentMethod,
+  ScannerAccessCodeItem,
+  ScannerSessionItem,
   SnapTokenResponse,
   TicketItem,
   TicketTier,
@@ -152,12 +160,44 @@ export const eventsApi = {
     description: string;
     eventDate: string;
     location: string;
-  }): Promise<EventItem> {
-    const res = await apiFetch<SuccessEnvelope<{ event: EventItem }>>('/api/events', {
+    adminAccount?: { name: string; email: string; password: string };
+    managedByUserId?: string;
+  }): Promise<{
+    event: EventItem;
+    assignedAdmin: { id: string; name: string; email: string; role: string; isActive: boolean };
+  }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{
+        event: EventItem;
+        assignedAdmin: { id: string; name: string; email: string; role: string; isActive: boolean };
+      }>
+    >('/api/events', {
       method: 'POST',
       body: JSON.stringify(body),
     });
-    return res.data.event;
+    return res.data;
+  },
+
+  async reassignManager(
+    eventId: string,
+    body: {
+      adminAccount?: { name: string; email: string; password: string };
+      managedByUserId?: string;
+    },
+  ): Promise<{
+    event: EventItem;
+    assignedAdmin: { id: string; name: string; email: string; role: string; isActive: boolean };
+  }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{
+        event: EventItem;
+        assignedAdmin: { id: string; name: string; email: string; role: string; isActive: boolean };
+      }>
+    >(`/api/events/${eventId}/manager`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    return res.data;
   },
 
   async createTier(
@@ -258,11 +298,15 @@ export const ticketsApi = {
     return res.data.tickets;
   },
 
-  async checkin(ticketCode: string): Promise<{ message: string; ticket: TicketItem }> {
+  async checkin(
+    ticketCode: string,
+    options?: { actor?: 'scanner' },
+  ): Promise<{ message: string; ticket: TicketItem }> {
     const res = await apiFetch<SuccessEnvelope<{ ticket: TicketItem }>>(
       '/api/tickets/checkin',
       {
         method: 'POST',
+        headers: options?.actor === 'scanner' ? { 'X-TixFlow-Actor': 'scanner' } : undefined,
         body: JSON.stringify({ ticketCode }),
       },
     );
@@ -270,5 +314,186 @@ export const ticketsApi = {
       message: res.message || 'Tiket berhasil check-in.',
       ticket: res.data.ticket,
     };
+  },
+};
+
+export const adminApi = {
+  async listOrganizers(): Promise<OrganizerAccountItem[]> {
+    const res = await apiFetch<SuccessEnvelope<{ organizers: OrganizerAccountItem[] }>>(
+      '/api/admin/organizers',
+    );
+    return res.data.organizers;
+  },
+
+  async resetOrganizerPassword(id: string, newPassword: string): Promise<string> {
+    const res = await apiFetch<SuccessEnvelope<{ organizer: { id: string } }>>(
+      `/api/admin/organizers/${id}/reset-password`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ newPassword }),
+      },
+    );
+    return res.message || 'Password berhasil diperbarui.';
+  },
+
+  async revokeOrganizerSessions(id: string): Promise<string> {
+    const res = await apiFetch<{ status: 'success'; message: string }>(
+      `/api/admin/organizers/${id}/revoke-sessions`,
+      { method: 'POST' },
+    );
+    return res.message;
+  },
+
+  async setOrganizerStatus(
+    id: string,
+    isActive: boolean,
+  ): Promise<{ message: string; isActive: boolean }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{ organizer: { id: string; isActive: boolean } }>
+    >(`/api/admin/organizers/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    });
+    return {
+      message: res.message || 'Status akun diperbarui.',
+      isActive: res.data.organizer.isActive,
+    };
+  },
+
+  async listPayments(params: {
+    eventId?: string;
+    status?: OrderStatus;
+    paymentMethod?: PaymentChannel;
+    needsReconciliation?: boolean;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    orders: AdminPaymentItem[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  }> {
+    const qs = new URLSearchParams();
+    if (params.eventId) qs.set('eventId', params.eventId);
+    if (params.status) qs.set('status', params.status);
+    if (params.paymentMethod) qs.set('paymentMethod', params.paymentMethod);
+    if (params.needsReconciliation !== undefined) {
+      qs.set('needsReconciliation', String(params.needsReconciliation));
+    }
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await apiFetch<
+      SuccessEnvelope<{
+        orders: AdminPaymentItem[];
+        pagination: { page: number; limit: number; total: number; totalPages: number };
+      }>
+    >(`/api/admin/payments${suffix}`);
+    return res.data;
+  },
+
+  async paymentSummary(eventId?: string): Promise<AdminPaymentSummary> {
+    const suffix = eventId ? `?eventId=${encodeURIComponent(eventId)}` : '';
+    const res = await apiFetch<SuccessEnvelope<AdminPaymentSummary>>(
+      `/api/admin/payments/summary${suffix}`,
+    );
+    return res.data;
+  },
+};
+
+export const scannerCodesApi = {
+  async list(eventId: string): Promise<{
+    event: { id: string; title: string; eventDate: string; location: string };
+    codes: ScannerAccessCodeItem[];
+    sessions: ScannerSessionItem[];
+  }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{
+        event: { id: string; title: string; eventDate: string; location: string };
+        codes: ScannerAccessCodeItem[];
+        sessions: ScannerSessionItem[];
+      }>
+    >(`/api/events/${eventId}/scanner-codes`);
+    return res.data;
+  },
+
+  async create(
+    eventId: string,
+    body: {
+      label?: string;
+      startsAt?: string;
+      expiresAt?: string;
+      maxDevices?: number;
+      revokePrevious?: boolean;
+    },
+  ): Promise<{ accessCode: ScannerAccessCodeItem; plainCode: string }> {
+    const res = await apiFetch<
+      SuccessEnvelope<{ accessCode: ScannerAccessCodeItem; plainCode: string }>
+    >(`/api/events/${eventId}/scanner-codes`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return res.data;
+  },
+
+  async update(
+    eventId: string,
+    codeId: string,
+    body: { label?: string | null; startsAt?: string; expiresAt?: string; maxDevices?: number },
+  ): Promise<ScannerAccessCodeItem> {
+    const res = await apiFetch<SuccessEnvelope<{ accessCode: ScannerAccessCodeItem }>>(
+      `/api/events/${eventId}/scanner-codes/${codeId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    );
+    return res.data.accessCode;
+  },
+
+  async revokeCode(eventId: string, codeId: string): Promise<string> {
+    const res = await apiFetch<{ status: 'success'; message: string }>(
+      `/api/events/${eventId}/scanner-codes/${codeId}/revoke`,
+      { method: 'POST' },
+    );
+    return res.message;
+  },
+
+  async revokeSession(eventId: string, sessionId: string): Promise<string> {
+    const res = await apiFetch<{ status: 'success'; message: string }>(
+      `/api/events/${eventId}/scanner-sessions/${sessionId}/revoke`,
+      { method: 'POST' },
+    );
+    return res.message;
+  },
+};
+
+export const gateApi = {
+  async redeem(code: string, staffName: string): Promise<GateSessionInfo> {
+    const res = await apiFetch<SuccessEnvelope<{ session: GateSessionInfo }>>(
+      '/api/gate/redeem',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code, staffName }),
+      },
+    );
+    return res.data.session;
+  },
+
+  async session(): Promise<GateSessionInfo> {
+    const res = await apiFetch<SuccessEnvelope<{ session: GateSessionInfo }>>(
+      '/api/gate/session',
+    );
+    return res.data.session;
+  },
+
+  async logout(): Promise<void> {
+    await apiFetch<{ status: 'success'; message: string }>('/api/gate/logout', {
+      method: 'POST',
+    });
+  },
+
+  async checkin(ticketCode: string): Promise<{ message: string; ticket: TicketItem }> {
+    return ticketsApi.checkin(ticketCode, { actor: 'scanner' });
   },
 };

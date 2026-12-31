@@ -79,19 +79,19 @@ export default function AdminScanPage() {
       <div className="mx-auto max-w-5xl px-4 pb-12 pt-28 sm:px-6">
         <RoleGuardNotice
           mode="unauthenticated"
-          requiredRole="PANITIA"
+          requiredRole="ADMIN"
           redirectPath="/admin/scan"
         />
       </div>
     );
   }
 
-  if (user.role !== 'PANITIA') {
+  if (user.role !== 'PANITIA' && user.role !== 'SUPER_ADMIN') {
     return (
       <div className="mx-auto max-w-5xl px-4 pb-12 pt-28 sm:px-6">
         <RoleGuardNotice
           mode="forbidden"
-          requiredRole="PANITIA"
+          requiredRole="ADMIN"
           redirectPath="/admin/scan"
         />
       </div>
@@ -198,6 +198,16 @@ export default function AdminScanPage() {
                             </dt>
                             <dd className="font-mono text-sm font-bold text-[var(--text-primary)]">
                               {latestOutcome.ticket.seatNumber}
+                            </dd>
+                          </div>
+                        )}
+                        {latestOutcome.ticket.checkedInByName && (
+                          <div>
+                            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--status-success-text)]">
+                              Divalidasi Oleh
+                            </dt>
+                            <dd className="text-[var(--text-primary)]">
+                              {latestOutcome.ticket.checkedInByName}
                             </dd>
                           </div>
                         )}

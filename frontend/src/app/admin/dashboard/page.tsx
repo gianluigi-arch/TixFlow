@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ExternalLink,
   Globe,
+  KeyRound,
   LayoutGrid,
   Loader2,
   LogOut,
@@ -20,9 +21,16 @@ import {
   Sparkles,
   Ticket,
   TrendingUp,
+  UserCog,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
+import { CreateEventWithAdminModal } from '@/components/admin/CreateEventWithAdminModal';
+import { OrganizerAccountsPanel } from '@/components/admin/OrganizerAccountsPanel';
+import { PaymentMonitorPanel } from '@/components/admin/PaymentMonitorPanel';
+import { ReassignManagerModal } from '@/components/admin/ReassignManagerModal';
+import { ScannerCodesPanel } from '@/components/admin/ScannerCodesPanel';
 import {
   EmptyState,
   ErrorBanner,
@@ -30,9 +38,8 @@ import {
   RoleGuardNotice,
 } from '@/components/StateViews';
 import { useAuth } from '@/context/AuthContext';
-import { ApiError, eventsApi } from '@/lib/api';
+import { adminApi, ApiError, eventsApi } from '@/lib/api';
 import {
-  INDONESIAN_PROVINCES,
   extractProvince,
   formatMonthLabel,
   getEventMonthKey,
@@ -41,10 +48,11 @@ import {
   type ConcertScope,
 } from '@/lib/eventVisuals';
 import { formatCurrency, formatShortDate } from '@/lib/format';
-import type { EventItem } from '@/types/api';
+import type { EventItem, OrganizerAccountItem } from '@/types/api';
 
 type ScopeTab = 'ALL' | ConcertScope;
 type ChartMetric = 'revenue' | 'sold' | 'count';
+type AdminConsoleTab = 'events' | 'organizers' | 'payments' | 'scanners';
 
 interface TierDraft {
   name: string;
@@ -131,10 +139,15 @@ export default function AdminDashboardPage() {
   const { user, isLoading: authLoading, logout } = useAuth();
 
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [organizers, setOrganizers] = useState<OrganizerAccountItem[]>([]);
+  const [loadingOrganizers, setLoadingOrganizers] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters & interactive state
+  // Adaptive workspace tab & filters
+  const [activeTab, setActiveTab] = useState<AdminConsoleTab>('events');
+  const [scannerTargetEventId, setScannerTargetEventId] = useState<string | null>(null);
+  const [reassignEventTarget, setReassignEventTarget] = useState<EventItem | null>(null);
   const [scopeTab, setScopeTab] = useState<ScopeTab>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [chartMetric, setChartMetric] = useState<ChartMetric>('revenue');
@@ -146,22 +159,16 @@ export default function AdminDashboardPage() {
   // Feedback banner
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Create Event modal state
+  // Create Event + Admin Event modal (SUPER_ADMIN only)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [venue, setVenue] = useState('');
-  const [province, setProvince] = useState<string>('DKI Jakarta');
-  const [concertScope, setConcertScope] = useState<ConcertScope>('WORLD_TOUR');
-  const [creatingEvent, setCreatingEvent] = useState(false);
-  const [eventFormError, setEventFormError] = useState<string | null>(null);
 
   // Inline Add Tier form state
   const [isAddTierOpen, setIsAddTierOpen] = useState(false);
   const [tierDraft, setTierDraft] = useState<TierDraft>(DEFAULT_TIER_DRAFT);
   const [creatingTier, setCreatingTier] = useState(false);
   const [tierError, setTierError] = useState<string | null>(null);
+
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   const loadEvents = useCallback(async () => {
     setIsLoading(true);
@@ -178,29 +185,35 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadOrganizers = useCallback(async () => {
+    setLoadingOrganizers(true);
+    try {
+      const list = await adminApi.listOrganizers();
+      setOrganizers(list);
+    } catch {
+      // Handled inside OrganizerAccountsPanel if opened
+    } finally {
+      setLoadingOrganizers(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (authLoading) return;
-    if (user?.role === 'PANITIA') {
+    if (user?.role === 'PANITIA' || user?.role === 'SUPER_ADMIN') {
       void loadEvents();
+      if (user.role === 'SUPER_ADMIN') {
+        void loadOrganizers();
+      }
     } else {
       setIsLoading(false);
     }
-  }, [authLoading, user, loadEvents]);
+  }, [authLoading, user, loadEvents, loadOrganizers]);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 4000);
+    const t = window.setTimeout(() => setToastMessage(null), 5000);
     return () => window.clearTimeout(t);
   }, [toastMessage]);
-
-  useEffect(() => {
-    if (!isCreateModalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsCreateModalOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isCreateModalOpen]);
 
   // Reset inline add-tier form when switching selected concert
   useEffect(() => {
@@ -391,66 +404,14 @@ export default function AdminDashboardPage() {
     setSelectedEventId(events[nextIdx].id);
   };
 
-  const handleCreateEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setEventFormError(null);
-
-    const parsedDate = new Date(eventDate);
-    if (Number.isNaN(parsedDate.getTime())) {
-      setEventFormError('Tanggal & waktu konser tidak valid.');
-      return;
-    }
-
-    setCreatingEvent(true);
-    try {
-      const trimmedTitle = title.trim();
-      let normalizedTitle = trimmedTitle;
-      if (
-        concertScope === 'WORLD_TOUR' &&
-        !trimmedTitle.toLowerCase().includes('world tour')
-      ) {
-        normalizedTitle = `${trimmedTitle} — World Tour`;
-      } else if (
-        concertScope === 'FESTIVAL' &&
-        !trimmedTitle.toLowerCase().includes('fest')
-      ) {
-        normalizedTitle = `${trimmedTitle} Fest`;
-      }
-
-      const combinedLocation = venue
-        .toLowerCase()
-        .includes(province.toLowerCase())
-        ? venue.trim()
-        : `${venue.trim()}, ${province}`;
-
-      const created = await eventsApi.create({
-        title: normalizedTitle,
-        description: description.trim(),
-        eventDate: parsedDate.toISOString(),
-        location: combinedLocation,
-      });
-
-      setTitle('');
-      setDescription('');
-      setEventDate('');
-      setVenue('');
-      setIsCreateModalOpen(false);
-      setScopeTab('ALL');
-      setMonthFilterKey(null);
-      setSearchQuery('');
-      setToastMessage(`Konser "${created.title}" berhasil dibuat.`);
-      await loadEvents();
-      setSelectedEventId(created.id);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        const detail = err.errors?.map((item) => item.message).join(' • ');
-        setEventFormError(detail ? `${err.message}: ${detail}` : err.message);
-      } else {
-        setEventFormError('Gagal menyimpan konser baru.');
-      }
-    } finally {
-      setCreatingEvent(false);
-    }
+  const handleEventProvisioned = (created: EventItem) => {
+    setScopeTab('ALL');
+    setMonthFilterKey(null);
+    setSearchQuery('');
+    setToastMessage(`Event "${created.title}" beserta Admin Event berhasil dibuat.`);
+    void loadEvents();
+    void loadOrganizers();
+    setSelectedEventId(created.id);
   };
 
   const handleCreateTier = async (e: React.FormEvent) => {
@@ -508,19 +469,19 @@ export default function AdminDashboardPage() {
       <div className="mx-auto max-w-5xl px-4 pb-12 pt-28 sm:px-6">
         <RoleGuardNotice
           mode="unauthenticated"
-          requiredRole="PANITIA"
+          requiredRole="ADMIN"
           redirectPath="/admin/dashboard"
         />
       </div>
     );
   }
 
-  if (user.role !== 'PANITIA') {
+  if (user.role !== 'PANITIA' && user.role !== 'SUPER_ADMIN') {
     return (
       <div className="mx-auto max-w-5xl px-4 pb-12 pt-28 sm:px-6">
         <RoleGuardNotice
           mode="forbidden"
-          requiredRole="PANITIA"
+          requiredRole="ADMIN"
           redirectPath="/admin/dashboard"
         />
       </div>
@@ -564,42 +525,43 @@ export default function AdminDashboardPage() {
           <div className={`flex flex-col items-center gap-1.5 p-2 ${railPillCls}`}>
             {(
               [
-                { id: 'ALL', label: 'Semua Konser', icon: LayoutGrid },
-                { id: 'WORLD_TOUR', label: 'Tur Dunia', icon: Globe },
-                { id: 'FESTIVAL', label: 'Festival', icon: Sparkles },
-                { id: 'LOCAL', label: 'Tiket Lokal', icon: MapPin },
+                { id: 'events', label: isSuperAdmin ? 'Event & Katalog' : 'Event Saya', icon: LayoutGrid, show: true },
+                { id: 'organizers', label: 'Akun Admin Event', icon: Users, show: isSuperAdmin },
+                { id: 'payments', label: isSuperAdmin ? 'Monitor Pembayaran' : 'Transaksi Event', icon: Wallet, show: true },
+                { id: 'scanners', label: 'Kode Scanner', icon: KeyRound, show: true },
               ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = scopeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setScopeTab(item.id)}
-                  aria-label={item.label}
-                  title={item.label}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full transition ${railItemCls(active)}`}
-                >
-                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                </button>
-              );
-            })}
+            )
+              .filter((t) => t.show)
+              .map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    aria-label={item.label}
+                    title={item.label}
+                    className={`flex h-10 w-10 items-center justify-center rounded-full transition ${railItemCls(active)}`}
+                  >
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                );
+              })}
 
             <span className="my-0.5 h-px w-6 bg-[var(--border-default)]" />
 
-            <button
-              type="button"
-              onClick={() => {
-                setEventFormError(null);
-                setIsCreateModalOpen(true);
-              }}
-              aria-label="Buat Konser Baru"
-              title="Buat Konser Baru"
-              className={`flex h-10 w-10 items-center justify-center rounded-full transition ${railItemCls(false)}`}
-            >
-              <CalendarPlus className="h-[18px] w-[18px]" aria-hidden="true" />
-            </button>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                aria-label="Buat Event & Admin Event"
+                title="Buat Event & Admin Event"
+                className={`flex h-10 w-10 items-center justify-center rounded-full transition ${railItemCls(false)}`}
+              >
+                <CalendarPlus className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            )}
 
             <Link
               href="/admin/scan"
@@ -647,6 +609,116 @@ export default function AdminDashboardPage() {
 
         {/* ================= MAIN BENTO WORKSPACE (ZERO DEAD SPACE) ================= */}
         <div className="min-w-0 flex-1 space-y-4">
+          {/* Adaptive Console Tab Bar */}
+          <nav
+            aria-label="Menu Konsol Admin"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-card)]"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'events', label: isSuperAdmin ? 'Event & Katalog' : 'Event Saya', icon: LayoutGrid, show: true },
+                  { id: 'organizers', label: 'Akun Admin Event', icon: Users, show: isSuperAdmin },
+                  { id: 'payments', label: isSuperAdmin ? 'Monitor Pembayaran' : 'Transaksi Event', icon: Wallet, show: true },
+                  { id: 'scanners', label: 'Kode Scanner', icon: KeyRound, show: true },
+                ] as const
+              )
+                .filter((t) => t.show)
+                .map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[var(--surface-ink)] text-[var(--surface-ink-text)] shadow-sm'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+
+            <div className="flex items-center gap-2 pr-1">
+              <span
+                className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] ${
+                  isSuperAdmin
+                    ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-ink)]'
+                    : 'border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]'
+                }`}
+              >
+                {isSuperAdmin ? 'Developer / Super Admin' : 'Admin Event'}
+              </span>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--accent-primary)] px-3.5 text-xs font-bold text-[var(--accent-primary-text)] transition hover:bg-[var(--accent-primary-hover)]"
+                >
+                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                  <span>Event Baru</span>
+                </button>
+              )}
+            </div>
+          </nav>
+
+          {/* Global Toast across all tabs */}
+          {toastMessage && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-xs font-semibold text-[var(--status-success-text)]"
+            >
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {toastMessage}
+              </span>
+              <button
+                type="button"
+                onClick={() => setToastMessage(null)}
+                aria-label="Tutup notifikasi"
+                className="rounded-full p-1 hover:bg-black/10"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'organizers' && isSuperAdmin && (
+            <OrganizerAccountsPanel
+              organizers={organizers}
+              isLoading={loadingOrganizers}
+              onRefresh={loadOrganizers}
+              onToast={setToastMessage}
+              onOpenEventScannerCodes={(evId) => {
+                setScannerTargetEventId(evId);
+                setActiveTab('scanners');
+              }}
+            />
+          )}
+
+          {activeTab === 'payments' && (
+            <PaymentMonitorPanel
+              isSuperAdmin={isSuperAdmin}
+              events={events}
+            />
+          )}
+
+          {activeTab === 'scanners' && (
+            <ScannerCodesPanel
+              events={events}
+              initialEventId={scannerTargetEventId ?? selectedEvent?.id ?? null}
+              onToast={setToastMessage}
+            />
+          )}
+
+          {activeTab === 'events' && (
+            <>
           {/* ROW 1: FLUSH 12-COLUMN BENTO BLOCK */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-stretch">
             {/* LEFT/CENTER 8 COLS */}
@@ -679,30 +751,6 @@ export default function AdminDashboardPage() {
                 </div>
               </header>
 
-              {/* Success Toast */}
-              {toastMessage && (
-                <div
-                  role="status"
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-xs font-semibold text-[var(--status-success-text)]"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <CheckCircle2
-                      className="h-4 w-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    {toastMessage}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setToastMessage(null)}
-                    aria-label="Tutup notifikasi"
-                    className="rounded-full p-1 hover:bg-black/10"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-
               {/* Top Bento Stats Row (Kapasitas Konser + 2x2 KPI Grid) */}
               <section
                 aria-label="Ringkasan kapasitas dan statistik konser"
@@ -721,17 +769,16 @@ export default function AdminDashboardPage() {
                         Distribusi seluruh kategori
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEventFormError(null);
-                        setIsCreateModalOpen(true);
-                      }}
-                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--accent-primary)] px-3.5 text-[11px] font-bold text-[var(--accent-primary-text)] shadow-sm transition hover:bg-[var(--accent-primary-hover)]"
-                    >
-                      <span>Tambah</span>
-                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
-                    </button>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setIsCreateModalOpen(true)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--accent-primary)] px-3.5 text-[11px] font-bold text-[var(--accent-primary-text)] shadow-sm transition hover:bg-[var(--accent-primary-hover)]"
+                      >
+                        <span>Tambah</span>
+                        <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-4">
@@ -1165,10 +1212,12 @@ export default function AdminDashboardPage() {
                       <div className="relative z-10 mt-5 flex items-end justify-between gap-3 border-t border-white/15 pt-3 text-[10px]">
                         <div className="min-w-0">
                           <p className="uppercase tracking-[0.12em] text-white/55">
-                            Provinsi
+                            {isSuperAdmin ? 'Admin Event' : 'Provinsi'}
                           </p>
                           <p className="mt-0.5 truncate font-semibold text-white">
-                            {extractProvince(selectedEvent.location)}
+                            {isSuperAdmin
+                              ? selectedEvent.manager?.name || 'Belum ditugaskan'
+                              : extractProvince(selectedEvent.location)}
                           </p>
                         </div>
                         <div className="text-right">
@@ -1200,13 +1249,24 @@ export default function AdminDashboardPage() {
                         />
                         <span>Tambah Tier</span>
                       </button>
-                      <Link
-                        href={`/events/${selectedEvent.id}`}
-                        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
-                      >
-                        <span>Lihat Publik</span>
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </Link>
+                      {isSuperAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => setReassignEventTarget(selectedEvent)}
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
+                        >
+                          <UserCog className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Ganti EO</span>
+                        </button>
+                      ) : (
+                        <Link
+                          href={`/events/${selectedEvent.id}`}
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
+                        >
+                          <span>Lihat Publik</span>
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      )}
                     </div>
 
                     {/* Inline Add Tier Form */}
@@ -1372,13 +1432,13 @@ export default function AdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          setEventFormError(null);
-                          setIsCreateModalOpen(true);
+                          setScannerTargetEventId(selectedEvent.id);
+                          setActiveTab('scanners');
                         }}
                         className="flex flex-col items-center gap-1 rounded-2xl bg-[var(--bg-subtle)] py-2.5 text-[10px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
                       >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Konser</span>
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        <span>Kode Gate</span>
                       </button>
                       <Link
                         href="/admin/scan"
@@ -1560,224 +1620,31 @@ export default function AdminDashboardPage() {
               </div>
             )}
           </section>
+            </>
+          )}
         </div>
       </div>
 
-      {/* ================= GLOSSY MODAL: BUAT KONSER BARU ================= */}
-      {isCreateModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="create-event-modal-title"
-          onClick={() => setIsCreateModalOpen(false)}
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="tix-modal-glass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-[var(--border-strong)] p-6 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] backdrop-blur-2xl sm:p-7"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-primary-subtle)] text-[var(--accent-primary-ink)]">
-                  <CalendarPlus className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2
-                    id="create-event-modal-title"
-                    className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]"
-                  >
-                    Buat Konser Baru
-                  </h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Setelah dibuat, tambahkan kategori tiket dari panel kanan.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(false)}
-                aria-label="Tutup modal"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            {eventFormError && (
-              <div
-                role="alert"
-                className="mt-4 rounded-2xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--status-danger-text)]"
-              >
-                {eventFormError}
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => void handleCreateEvent(e)}
-              className="mt-5 space-y-4"
-            >
-              <div>
-                <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-                  Skala Acara
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'WORLD_TOUR', label: 'Tur Dunia' },
-                      { id: 'FESTIVAL', label: 'Festival' },
-                      { id: 'LOCAL', label: 'Tiket Lokal' },
-                    ] as const
-                  ).map((item) => {
-                    const active = concertScope === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setConcertScope(item.id)}
-                        className={`h-10 rounded-full text-xs font-bold transition ${
-                          active
-                            ? 'bg-[var(--surface-ink)] text-[var(--surface-ink-text)]'
-                            : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modal-event-title"
-                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]"
-                >
-                  Judul Konser / Nama Artis
-                </label>
-                <input
-                  id="modal-event-title"
-                  name="modal-event-title"
-                  type="text"
-                  required
-                  minLength={3}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Contoh: Arctic Monkeys — Jakarta"
-                  className="h-11 w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modal-event-date"
-                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]"
-                >
-                  Jadwal &amp; Waktu
-                </label>
-                <input
-                  id="modal-event-date"
-                  name="modal-event-date"
-                  type="datetime-local"
-                  required
-                  value={eventDate}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  className="h-11 w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="modal-event-venue"
-                    className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]"
-                  >
-                    Stadion / Venue
-                  </label>
-                  <input
-                    id="modal-event-venue"
-                    name="modal-event-venue"
-                    type="text"
-                    required
-                    minLength={2}
-                    value={venue}
-                    onChange={(e) => setVenue(e.target.value)}
-                    placeholder="Gelora Bung Karno"
-                    className="h-11 w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="modal-event-province"
-                    className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]"
-                  >
-                    Provinsi
-                  </label>
-                  <select
-                    id="modal-event-province"
-                    name="modal-event-province"
-                    value={province}
-                    onChange={(e) => setProvince(e.target.value)}
-                    className="h-11 w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-                  >
-                    {INDONESIAN_PROVINCES.map((prov) => (
-                      <option key={prov} value={prov}>
-                        {prov}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="modal-event-description"
-                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]"
-                >
-                  Deskripsi Singkat
-                </label>
-                <textarea
-                  id="modal-event-description"
-                  name="modal-event-description"
-                  rows={3}
-                  required
-                  minLength={10}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Jelaskan informasi konser, jadwal pintu masuk, atau lineup utama..."
-                  className="w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="inline-flex h-11 items-center justify-center rounded-full bg-[var(--bg-subtle)] px-5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle-hover)]"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingEvent}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent-primary)] px-6 text-xs font-bold text-[var(--accent-primary-text)] transition hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
-                >
-                  {creatingEvent ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Menyimpan...
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
-                      Simpan Konser
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* ================= MODULAR SUPER_ADMIN MODALS ================= */}
+      {isSuperAdmin && (
+        <>
+          <CreateEventWithAdminModal
+            isOpen={isCreateModalOpen}
+            organizers={organizers}
+            onClose={() => setIsCreateModalOpen(false)}
+            onCreated={handleEventProvisioned}
+          />
+          <ReassignManagerModal
+            event={reassignEventTarget}
+            organizers={organizers}
+            onClose={() => setReassignEventTarget(null)}
+            onUpdated={(_ev, msg) => {
+              setToastMessage(msg);
+              void loadEvents();
+              void loadOrganizers();
+            }}
+          />
+        </>
       )}
     </div>
   );
